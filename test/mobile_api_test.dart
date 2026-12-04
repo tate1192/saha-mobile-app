@@ -1,0 +1,180 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:saha_mobile_app/core/api/mobile_api.dart';
+
+const _loginBody = {
+  'ok': true,
+  'data': {
+    'access_token': 'access-1',
+    'refresh_token': 'refresh-1',
+    'expires_in': 43200,
+    'user': {
+      'id': 12,
+      'name': 'Saha Personeli',
+      'login': 'worker@example.com',
+      'employee_id': 7,
+      'role': 'worker',
+    },
+  },
+};
+
+http.Response _json(Map<String, dynamic> body, [int status = 200]) {
+  return http.Response.bytes(
+    utf8.encode(jsonEncode(body)),
+    status,
+    headers: {'content-type': 'application/json; charset=utf-8'},
+  );
+}
+
+void main() {
+  group('MobileApi', () {
+    test('normalizes the server the user typed', () {
+      expect(MobileApi.normalizeBaseUrl('truncservis.com'), 'https://truncservis.com');
+      expect(MobileApi.normalizeBaseUrl('HTTPS://x.com/'), 'HTTPS://x.com');
+      expect(MobileApi.normalizeBaseUrl('  '), '');
+    });
+
+    test('login posts to the module endpoint and parses the session', () async {
+      late http.Request captured;
+      final api = MobileApi(
+        baseUrl: 'test.uzmantem.com',
+        client: MockClient((request) async {
+          captured = request;
+          return http.Response(jsonEncode(_loginBody), 200);
+        }),
+      );
+
+      final session = await api.login(
+        login: 'worker@example.com',
+        password: 'gizli',
+      );
+
+      expect(
+        captured.url.toString(),
+        'https://test.uzmantem.com/api/mobile/v1/auth/login',
+      );
+      expect(jsonDecode(captured.body)['login'], 'worker@example.com');
+      expect(session.accessToken, 'access-1');
+      expect(session.baseUrl, 'https://test.uzmantem.com');
+      expect(session.user.employeeId, 7);
+    });
+
+    test('a rejected login surfaces the server message', () async {
+      final api = MobileApi(
+        baseUrl: 'test.uzmantem.com',
+        client: MockClient(
+          (request) async => _json({
+            'ok': false,
+            'error': {
+              'code': 'INVALID_CREDENTIALS',
+              'message': 'E-posta veya şifre hatalı.',
+            },
+          }, 401),
+        ),
+      );
+
+      await expectLater(
+        api.login(login: 'x@y.com', password: 'yanlis'),
+        throwsA(
+          isA<ApiException>()
+              .having((error) => error.code, 'code', 'INVALID_CREDENTIALS')
+              .having(
+                (error) => error.message,
+                'message',
+                'E-posta veya şifre hatalı.',
+              ),
+        ),
+      );
+    });
+
+    test('jobs sends the bearer token and parses the page', () async {
+      late http.Request captured;
+      final api = MobileApi(
+        baseUrl: 'https://test.uzmantem.com',
+        client: MockClient((request) async {
+          captured = request;
+          return http.Response(
+            jsonEncode({
+              'ok': true,
+              'data': {
+                'jobs': [
+                  {
+                    'id': 5,
+                    'reference': 'FO/2026/0005',
+                    'subject': 'Kendi isim',
+                    'status': 'planned',
+                    'start': '2026-12-05 09:00:00',
+                    'customer': {
+                      'id': 1,
+                      'name': 'Musteri A',
+                      'phone': '0212',
+                      'address': 'Istanbul',
+                    },
+                    'team': {'id': 1, 'name': 'Ekip 1'},
+                  },
+                ],
+                'pagination': {'page': 1, 'page_size': 20, 'total': 1, 'has_more': false},
+              },
+            }),
+            200,
+          );
+        }),
+      );
+
+      final page = await api.jobs(token: 'access-1');
+
+      expect(captured.headers['Authorization'], 'Bearer access-1');
+      expect(captured.url.queryParameters['page_size'], '20');
+      expect(page.jobs.single.subject, 'Kendi isim');
+      expect(page.jobs.single.customer?.name, 'Musteri A');
+      expect(page.hasMore, isFalse);
+    });
+
+    test('status update posts the target status', () async {
+      late http.Request captured;
+      final api = MobileApi(
+        baseUrl: 'https://test.uzmantem.com',
+        client: MockClient((request) async {
+          captured = request;
+          return http.Response(
+            jsonEncode({
+              'ok': true,
+              'data': {'id': 5, 'reference': 'FO/5', 'subject': 'x', 'status': 'done'},
+            }),
+            200,
+          );
+        }),
+      );
+
+      final job = await api.updateJobStatus(
+        token: 'access-1',
+        jobId: 5,
+        status: 'done',
+      );
+
+      expect(captured.url.path, '/api/mobile/v1/jobs/5/status');
+      expect(jsonDecode(captured.body)['status'], 'done');
+      expect(job.status, 'done');
+      expect(job.isClosed, isTrue);
+    });
+
+    test('a network failure becomes a readable error', () async {
+      final api = MobileApi(
+        baseUrl: 'https://test.uzmantem.com',
+        client: MockClient((request) async => throw const SocketishFailure()),
+      );
+
+      await expectLater(
+        api.jobs(token: 'access-1'),
+        throwsA(isA<ApiException>().having((error) => error.code, 'code', 'NETWORK')),
+      );
+    });
+  });
+}
+
+class SocketishFailure implements Exception {
+  const SocketishFailure();
+}

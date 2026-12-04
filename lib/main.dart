@@ -1,11 +1,37 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'core/api/mobile_api.dart';
+import 'features/auth/auth_controller.dart';
+import 'features/auth/login_screen.dart';
+import 'features/auth/session_store.dart';
+import 'features/jobs/jobs_screen.dart';
+
 void main() {
-  runApp(const SahaApp());
+  runApp(
+    SahaApp(
+      auth: AuthController(
+        apiFactory: (baseUrl) => MobileApi(baseUrl: baseUrl),
+        store: SecureSessionStore(),
+      ),
+    ),
+  );
 }
 
-class SahaApp extends StatelessWidget {
-  const SahaApp({super.key});
+class SahaApp extends StatefulWidget {
+  const SahaApp({super.key, required this.auth});
+
+  final AuthController auth;
+
+  @override
+  State<SahaApp> createState() => _SahaAppState();
+}
+
+class _SahaAppState extends State<SahaApp> {
+  @override
+  void initState() {
+    super.initState();
+    widget.auth.restore();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -15,42 +41,19 @@ class SahaApp extends StatelessWidget {
       theme: ThemeData(
         colorScheme: .fromSeed(seedColor: const Color(0xFF0F766E)),
       ),
-      home: const SahaHome(),
-    );
-  }
-}
-
-class SahaHome extends StatelessWidget {
-  const SahaHome({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Scaffold(
-      appBar: AppBar(title: const Text('Saha')),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: .min,
-            children: [
-              Text('Saha', style: theme.textTheme.headlineMedium),
-              const SizedBox(height: 8),
-              Text(
-                'Softteknik saha operasyon',
-                style: theme.textTheme.bodyMedium,
-                textAlign: .center,
-              ),
-              const SizedBox(height: 24),
-              Text(
-                'İskelet hazır. Sıradaki adım: Odoo oturumu ile giriş.',
-                style: theme.textTheme.bodySmall,
-                textAlign: .center,
-              ),
-            ],
-          ),
-        ),
+      home: ListenableBuilder(
+        listenable: widget.auth,
+        builder: (context, _) {
+          if (widget.auth.restoring) {
+            return const Scaffold(
+              body: Center(child: CircularProgressIndicator()),
+            );
+          }
+          if (!widget.auth.isSignedIn) {
+            return LoginScreen(auth: widget.auth);
+          }
+          return JobsScreen(auth: widget.auth);
+        },
       ),
     );
   }
