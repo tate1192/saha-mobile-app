@@ -41,6 +41,15 @@ class _SahaAppState extends State<SahaApp> {
       theme: ThemeData(
         colorScheme: .fromSeed(seedColor: const Color(0xFF0F766E)),
       ),
+      // The field worker picks the phone's setting; the app follows it instead
+      // of forcing a white screen at night.
+      darkTheme: ThemeData(
+        colorScheme: .fromSeed(
+          seedColor: const Color(0xFF0F766E),
+          brightness: Brightness.dark,
+        ),
+      ),
+      themeMode: ThemeMode.system,
       home: ListenableBuilder(
         listenable: widget.auth,
         builder: (context, _) {
