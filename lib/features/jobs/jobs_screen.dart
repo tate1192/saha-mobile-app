@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/api/form_models.dart';
 import '../../core/api/models.dart';
 import '../auth/auth_controller.dart';
+import '../forms/form_screen.dart';
 
 const _statusLabels = {
   'draft': 'Taslak',
@@ -46,6 +48,53 @@ class _JobsScreenState extends State<JobsScreen> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _openForm(Job job) async {
+    try {
+      final forms = await widget.auth.jobForms(job.id);
+      if (!mounted) return;
+      if (forms.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Bu işe bağlı form yok.')),
+        );
+        return;
+      }
+      final form = forms.length == 1
+          ? forms.first
+          : await _pickForm(forms);
+      if (form == null || !mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => FormScreen(auth: widget.auth, formId: form.id),
+        ),
+      );
+      if (mounted) _load();
+    } on Exception catch (caught) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(caught.toString())));
+    }
+  }
+
+  Future<FormSummary?> _pickForm(List<FormSummary> forms) {
+    return showModalBottomSheet<FormSummary>(
+      context: context,
+      builder: (context) => ListView(
+        shrinkWrap: true,
+        children: [
+          for (final form in forms)
+            ListTile(
+              title: Text(form.reference),
+              subtitle: Text(
+                form.serviceType.isEmpty ? form.status : form.serviceType,
+              ),
+              onTap: () => Navigator.of(context).pop(form),
+            ),
+        ],
+      ),
+    );
   }
 
   Future<void> _setStatus(Job job, String status) async {
@@ -122,17 +171,24 @@ class _JobsScreenState extends State<JobsScreen> {
         job: _jobs[index],
         onStart: () => _setStatus(_jobs[index], 'progress'),
         onDone: () => _setStatus(_jobs[index], 'done'),
+        onOpen: () => _openForm(_jobs[index]),
       ),
     );
   }
 }
 
 class _JobCard extends StatelessWidget {
-  const _JobCard({required this.job, required this.onStart, required this.onDone});
+  const _JobCard({
+    required this.job,
+    required this.onStart,
+    required this.onDone,
+    required this.onOpen,
+  });
 
   final Job job;
   final VoidCallback onStart;
   final VoidCallback onDone;
+  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -140,8 +196,11 @@ class _JobCard extends StatelessWidget {
     final customer = job.customer;
 
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
+      child: InkWell(
+        onTap: onOpen,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -185,6 +244,7 @@ class _JobCard extends StatelessWidget {
                 ],
               ),
           ],
+        ),
         ),
       ),
     );

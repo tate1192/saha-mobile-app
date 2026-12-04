@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../core/api/form_models.dart';
 import '../../core/api/mobile_api.dart';
 import '../../core/api/models.dart';
 import 'session_store.dart';
@@ -83,6 +84,65 @@ class AuthController extends ChangeNotifier {
       throw ApiException('NO_SESSION', 'Oturum yok.');
     }
     return api.jobs(token: session.accessToken, status: status);
+  }
+
+  Future<List<FormSummary>> jobForms(int jobId) async {
+    final (session, api) = _bound();
+    return api.jobForms(token: session.accessToken, jobId: jobId);
+  }
+
+  Future<FormDetail> formDetail(int formId) async {
+    final (session, api) = _bound();
+    return api.formDetail(token: session.accessToken, formId: formId);
+  }
+
+  Future<FormDetail> saveForm(
+    int formId,
+    Map<String, dynamic> values,
+    List<Map<String, dynamic>>? lines,
+  ) async {
+    final (session, api) = _bound();
+    return api.saveForm(
+      token: session.accessToken,
+      formId: formId,
+      values: values,
+      lines: lines,
+    );
+  }
+
+  Future<void> signForm({
+    required int formId,
+    required String kind,
+    required String name,
+    required String imageBase64,
+  }) async {
+    final (session, api) = _bound();
+    await api.signForm(
+      token: session.accessToken,
+      formId: formId,
+      kind: kind,
+      name: name,
+      imageBase64: imageBase64,
+    );
+  }
+
+  Future<FormDetail> completeForm(int formId) async {
+    final (session, api) = _bound();
+    return api.completeForm(token: session.accessToken, formId: formId);
+  }
+
+  Future<List<MapEntry<int, String>>> lookup(String model, String query) async {
+    final (session, api) = _bound();
+    return api.lookup(token: session.accessToken, model: model, query: query);
+  }
+
+  (Session, MobileApiBase) _bound() {
+    final session = _session;
+    final api = _api;
+    if (session == null || api == null) {
+      throw ApiException('NO_SESSION', 'Oturum yok.');
+    }
+    return (session, api);
   }
 
   Future<Job> updateStatus(int jobId, String status) async {

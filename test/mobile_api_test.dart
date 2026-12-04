@@ -21,6 +21,50 @@ const _loginBody = {
   },
 };
 
+Map<String, dynamic> _formPayload({String status = 'new'}) {
+  return {
+    'ok': true,
+    'data': {
+      'id': 9,
+      'reference': 'FOF-9',
+      'status': status,
+      'service_type': 'pest',
+      'signed': status == 'completed',
+      'customer_signed': true,
+      'staff_signed': true,
+      'fields': [
+        {
+          'name': 'solution',
+          'label': 'Solution',
+          'type': 'html',
+          'required': false,
+          'readonly': false,
+          'relation': null,
+          'selection': <dynamic>[],
+        },
+      ],
+      'values': {'solution': '<p>tamam</p>'},
+      'lines': {
+        'field': 'pesticide_ids',
+        'fields': [
+          {
+            'name': 'product_qty',
+            'label': 'Quantity',
+            'type': 'float',
+            'required': false,
+            'readonly': false,
+            'relation': null,
+            'selection': <dynamic>[],
+          },
+        ],
+        'records': [
+          {'product_qty': 2.5},
+        ],
+      },
+    },
+  };
+}
+
 http.Response _json(Map<String, dynamic> body, [int status = 200]) {
   return http.Response.bytes(
     utf8.encode(jsonEncode(body)),
@@ -159,6 +203,64 @@ void main() {
       expect(jsonDecode(captured.body)['status'], 'done');
       expect(job.status, 'done');
       expect(job.isClosed, isTrue);
+    });
+
+    test('form endpoints hit the right paths', () async {
+      final calls = <String>[];
+      final api = MobileApi(
+        baseUrl: 'https://test.uzmantem.com',
+        client: MockClient((request) async {
+          calls.add('${request.method} ${request.url.path}');
+          return _json(_formPayload(status: request.url.path.endsWith('/complete') ? 'completed' : 'new'));
+        }),
+      );
+
+      await api.jobForms(token: 't', jobId: 5);
+      final detail = await api.formDetail(token: 't', formId: 9);
+      expect(detail.fields.map((field) => field.name), contains('solution'));
+
+      await api.saveForm(token: 't', formId: 9, values: {'solution': 'x'});
+      await api.signForm(
+        token: 't',
+        formId: 9,
+        kind: 'staff',
+        name: 'Ali',
+        imageBase64: 'abc',
+      );
+      final completed = await api.completeForm(token: 't', formId: 9);
+
+      expect(completed.status, 'completed');
+      expect(calls, [
+        'GET /api/mobile/v1/jobs/5/forms',
+        'GET /api/mobile/v1/forms/9',
+        'POST /api/mobile/v1/forms/9',
+        'POST /api/mobile/v1/forms/9/signature',
+        'POST /api/mobile/v1/forms/9/complete',
+      ]);
+    });
+
+    test('lookup maps id/name pairs', () async {
+      final api = MobileApi(
+        baseUrl: 'https://test.uzmantem.com',
+        client: MockClient(
+          (request) async => _json({
+            'ok': true,
+            'data': {
+              'records': [
+                {'id': 3, 'name': 'Urun A'},
+              ],
+            },
+          }),
+        ),
+      );
+
+      final records = await api.lookup(
+        token: 't',
+        model: 'product.product',
+        query: 'a',
+      );
+      expect(records.single.key, 3);
+      expect(records.single.value, 'Urun A');
     });
 
     test('a network failure becomes a readable error', () async {

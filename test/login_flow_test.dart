@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:saha_mobile_app/core/api/form_models.dart';
 import 'package:saha_mobile_app/core/api/mobile_api.dart';
 import 'package:saha_mobile_app/core/api/models.dart';
 import 'package:saha_mobile_app/features/auth/auth_controller.dart';
@@ -58,6 +59,84 @@ class FakeApi implements MobileApiBase {
     statusCalls += 1;
     return Job(id: jobId, reference: 'FO/5', subject: 'Kendi isim', status: status);
   }
+
+  @override
+  Future<List<FormSummary>> jobForms({
+    required String token,
+    required int jobId,
+  }) async => const [
+    FormSummary(
+      id: 9,
+      reference: 'FOF-9',
+      status: 'new',
+      serviceType: '',
+      signed: false,
+    ),
+  ];
+
+  @override
+  Future<FormDetail> formDetail({
+    required String token,
+    required int formId,
+  }) async => form;
+
+  @override
+  Future<FormDetail> saveForm({
+    required String token,
+    required int formId,
+    required Map<String, dynamic> values,
+    List<Map<String, dynamic>>? lines,
+  }) async {
+    savedValues = values;
+    return form;
+  }
+
+  @override
+  Future<void> signForm({
+    required String token,
+    required int formId,
+    required String kind,
+    required String name,
+    required String imageBase64,
+  }) async {
+    signedKinds.add(kind);
+  }
+
+  @override
+  Future<FormDetail> completeForm({
+    required String token,
+    required int formId,
+  }) async => form;
+
+  @override
+  Future<List<MapEntry<int, String>>> lookup({
+    required String token,
+    required String model,
+    String query = '',
+  }) async => const [MapEntry(1, 'Urun A')];
+
+  static const form = FormDetail(
+    id: 9,
+    reference: 'FOF-9',
+    status: 'new',
+    serviceType: '',
+    signed: false,
+    customerSigned: false,
+    staffSigned: false,
+    fields: [
+      FormFieldSpec(name: 'solution', label: 'Solution', type: 'html'),
+      FormFieldSpec(
+        name: 'status',
+        label: 'Status',
+        type: 'selection',
+        selection: {'new': 'New', 'completed': 'Completed'},
+      ),
+    ],
+    values: {'status': 'new'},
+  );
+
+  Map<String, dynamic>? savedValues;
+  final List<String> signedKinds = [];
 }
 
 class MemoryStore implements SessionStore {

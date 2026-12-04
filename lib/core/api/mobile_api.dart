@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'form_models.dart';
 import 'models.dart';
 
 /// A failed API call, already carrying the message to show to the user.
@@ -35,6 +36,42 @@ abstract class MobileApiBase {
     required String token,
     required int jobId,
     required String status,
+  });
+
+  Future<List<FormSummary>> jobForms({
+    required String token,
+    required int jobId,
+  });
+
+  Future<FormDetail> formDetail({
+    required String token,
+    required int formId,
+  });
+
+  Future<FormDetail> saveForm({
+    required String token,
+    required int formId,
+    required Map<String, dynamic> values,
+    List<Map<String, dynamic>>? lines,
+  });
+
+  Future<void> signForm({
+    required String token,
+    required int formId,
+    required String kind,
+    required String name,
+    required String imageBase64,
+  });
+
+  Future<FormDetail> completeForm({
+    required String token,
+    required int formId,
+  });
+
+  Future<List<MapEntry<int, String>>> lookup({
+    required String token,
+    required String model,
+    String query,
   });
 }
 
@@ -118,6 +155,104 @@ class MobileApi implements MobileApiBase {
       body: {'status': status},
     );
     return Job.fromJson(data);
+  }
+
+  @override
+  Future<List<FormSummary>> jobForms({
+    required String token,
+    required int jobId,
+  }) async {
+    final data = await _send('GET', '/jobs/$jobId/forms', token: token);
+    return (data['forms'] as List? ?? const [])
+        .whereType<Map>()
+        .map((item) => FormSummary.fromJson(item.cast<String, dynamic>()))
+        .toList();
+  }
+
+  @override
+  Future<FormDetail> formDetail({
+    required String token,
+    required int formId,
+  }) async {
+    final data = await _send('GET', '/forms/$formId', token: token);
+    return FormDetail.fromJson(data);
+  }
+
+  @override
+  Future<FormDetail> saveForm({
+    required String token,
+    required int formId,
+    required Map<String, dynamic> values,
+    List<Map<String, dynamic>>? lines,
+  }) async {
+    final data = await _send(
+      'POST',
+      '/forms/$formId',
+      token: token,
+      body: _saveBody(values, lines),
+    );
+    return FormDetail.fromJson(data);
+  }
+
+  @override
+  Future<void> signForm({
+    required String token,
+    required int formId,
+    required String kind,
+    required String name,
+    required String imageBase64,
+  }) async {
+    await _send(
+      'POST',
+      '/forms/$formId/signature',
+      token: token,
+      body: {'kind': kind, 'name': name, 'image': imageBase64},
+    );
+  }
+
+  @override
+  Future<FormDetail> completeForm({
+    required String token,
+    required int formId,
+  }) async {
+    final data = await _send(
+      'POST',
+      '/forms/$formId/complete',
+      token: token,
+    );
+    return FormDetail.fromJson(data);
+  }
+
+  @override
+  Future<List<MapEntry<int, String>>> lookup({
+    required String token,
+    required String model,
+    String query = '',
+  }) async {
+    final data = await _send(
+      'GET',
+      '/meta/lookup',
+      token: token,
+      query: {'model': model, 'q': query},
+    );
+    return (data['records'] as List? ?? const [])
+        .whereType<Map>()
+        .map(
+          (item) => MapEntry(
+            item['id'] as int? ?? 0,
+            item['name'] as String? ?? '',
+          ),
+        )
+        .toList();
+  }
+
+  Map<String, dynamic> _saveBody(
+    Map<String, dynamic> values,
+    List<Map<String, dynamic>>? lines,
+  ) {
+    final body = <String, dynamic>{'values': values};
+    if (lines != null) body['lines'] = lines;
+    return body;
   }
 
   Future<Map<String, dynamic>> _send(
