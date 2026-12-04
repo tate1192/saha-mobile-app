@@ -2,31 +2,48 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:saha_mobile_app/features/auth/auth_controller.dart';
 import 'package:saha_mobile_app/main.dart';
+import 'package:saha_mobile_app/theme/theme_controller.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'login_flow_test.dart' show FakeApi, MemoryStore;
 
+AuthController _auth() =>
+    AuthController(apiFactory: (_) => FakeApi(), store: MemoryStore());
+
 void main() {
-  testWidgets('follows the phone dark mode', (tester) async {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets('follows the phone dark mode by default', (tester) async {
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
 
-    final auth = AuthController(apiFactory: (_) => FakeApi(), store: MemoryStore());
-    await tester.pumpWidget(SahaApp(auth: auth));
+    final theme = ThemeController();
+    await tester.pumpWidget(SahaApp(auth: _auth(), theme: theme));
     await tester.pumpAndSettle();
 
     final context = tester.element(find.byType(Scaffold).first);
     expect(Theme.of(context).brightness, Brightness.dark);
   });
 
-  testWidgets('stays light when the phone is light', (tester) async {
-    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+  testWidgets('an explicit light choice beats a dark phone', (tester) async {
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
 
-    final auth = AuthController(apiFactory: (_) => FakeApi(), store: MemoryStore());
-    await tester.pumpWidget(SahaApp(auth: auth));
+    final theme = ThemeController();
+    await theme.set(ThemeMode.light);
+    await tester.pumpWidget(SahaApp(auth: _auth(), theme: theme));
     await tester.pumpAndSettle();
 
     final context = tester.element(find.byType(Scaffold).first);
     expect(Theme.of(context).brightness, Brightness.light);
+  });
+
+  test('the chosen mode survives a restart', () async {
+    final first = ThemeController();
+    await first.set(ThemeMode.dark);
+
+    final second = ThemeController();
+    await second.load();
+    expect(second.mode, ThemeMode.dark);
   });
 }

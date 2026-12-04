@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/form_models.dart';
 import '../../core/api/models.dart';
+import '../../theme/theme_button.dart';
+import '../../theme/theme_controller.dart';
 import '../auth/auth_controller.dart';
 import '../forms/form_screen.dart';
 
@@ -14,9 +16,10 @@ const _statusLabels = {
 };
 
 class JobsScreen extends StatefulWidget {
-  const JobsScreen({super.key, required this.auth});
+  const JobsScreen({super.key, required this.auth, this.theme});
 
   final AuthController auth;
+  final ThemeController? theme;
 
   @override
   State<JobsScreen> createState() => _JobsScreenState();
@@ -122,6 +125,7 @@ class _JobsScreenState extends State<JobsScreen> {
       appBar: AppBar(
         title: const Text('İşlerim'),
         actions: [
+          if (widget.theme != null) ThemeButton(controller: widget.theme!),
           IconButton(
             tooltip: 'Çıkış',
             icon: const Icon(Icons.logout),
