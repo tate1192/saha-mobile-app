@@ -30,6 +30,11 @@
   bloklarını da ayrıştırıyor; eski şekilli (`customer.address`) yanıtlar
   çalışmaya devam ediyor. Yol tarifi koordinat varsa onu, yoksa adres
   metnini kullanıyor; arama kontakt telefonunu tercih ediyor.
+- **Giriş hatırlama sertleştirmesi (#18):** login ekranına "Kayıtlı girişi
+  sil" aksiyonu eklendi (paylaşılan telefonda bir sonraki eleman boş formla
+  başlar; açık oturuma dokunmaz). Bozuk kayıtlar artık açılışta çökme değil
+  sessizce silinip `null` döner: `LoginProfileStore.read()` ve
+  `SessionStore.read()` tip kontrolleriyle `on Object` yakalar.
 
 ## 1.0.0+1
 
