@@ -297,11 +297,12 @@ class _JobCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 8),
-              if (customer != null) ...[
-                Text(customer.name, style: theme.textTheme.bodyMedium),
-                if (customer.address.isNotEmpty)
-                  Text(customer.address, style: theme.textTheme.bodySmall),
-                if (customer.phone.isNotEmpty)
+              if (customer != null || job.displayAddress.isNotEmpty) ...[
+                if (customer != null && customer.name.isNotEmpty)
+                  Text(customer.name, style: theme.textTheme.bodyMedium),
+                if (job.displayAddress.isNotEmpty)
+                  Text(job.displayAddress, style: theme.textTheme.bodySmall),
+                if (customer != null && customer.phone.isNotEmpty)
                   Text(customer.phone, style: theme.textTheme.bodySmall),
               ],
               const SizedBox(height: 12),

@@ -127,10 +127,13 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
     }
   }
 
-  Future<void> _navigate(String address) async {
-    final uri = Uri.https('maps.google.com', '/', {'q': address});
+  Future<void> _navigate(String address, {double? lat, double? lng}) async {
+    // Prefer coordinates: a geocoded pin lands the worker exactly, a text
+    // query can miss when the office address is free-form.
+    final target = lat != null && lng != null ? '$lat,$lng' : address;
+    final uri = Uri.https('maps.google.com', '/', {'q': target});
     if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
-      if (mounted) _toast('Harita açılamadı: $address');
+      if (mounted) _toast('Harita açılamadı: $target');
     }
   }
 
@@ -220,13 +223,21 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
             ),
           ),
         const SizedBox(height: 16),
-        if (customer != null)
+        if (customer != null || job.displayAddress.isNotEmpty)
           _CustomerCard(
             customer: customer,
-            onCall: customer.phone.isEmpty ? null : () => _call(customer.phone),
-            onNavigate: customer.address.isEmpty
+            serviceAddress: job.displayAddress,
+            contact: job.contact,
+            onCall: job.callPhone.isEmpty ? null : () => _call(job.callPhone),
+            onNavigate:
+                job.displayAddress.isEmpty &&
+                    (job.latitude == null || job.longitude == null)
                 ? null
-                : () => _navigate(customer.address),
+                : () => _navigate(
+                    job.displayAddress,
+                    lat: job.latitude,
+                    lng: job.longitude,
+                  ),
           ),
         const SizedBox(height: 12),
         Card(
@@ -281,32 +292,62 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
 }
 
 class _CustomerCard extends StatelessWidget {
-  const _CustomerCard({required this.customer, this.onCall, this.onNavigate});
+  const _CustomerCard({
+    this.customer,
+    required this.serviceAddress,
+    this.contact,
+    this.onCall,
+    this.onNavigate,
+  });
 
-  final JobCustomer customer;
+  final JobCustomer? customer;
+  final String serviceAddress;
+  final JobContact? contact;
   final VoidCallback? onCall;
   final VoidCallback? onNavigate;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final name = customer?.name ?? '';
+    // Older payloads fold the phone into the customer; show whichever the
+    // server actually filled. The call button already picks the right number.
+    final contactName = contact?.name ?? '';
+    final phone = contact?.phone ?? '';
+    final fallbackPhone = customer?.phone ?? '';
+    final shownPhone = phone.isNotEmpty ? phone : fallbackPhone;
+    final email = contact?.email ?? '';
+    // The caller passes Job.displayAddress, which already falls back to the
+    // customer's address; the field stays a plain string here.
+    final address = serviceAddress;
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(customer.name, style: theme.textTheme.titleMedium),
-            if (customer.address.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(customer.address, style: theme.textTheme.bodySmall),
-              ),
-            if (customer.phone.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(customer.phone, style: theme.textTheme.bodySmall),
-              ),
+            if (name.isNotEmpty) ...[
+              Text('Müşteri', style: theme.textTheme.labelSmall),
+              Text(name, style: theme.textTheme.titleMedium),
+            ],
+            if (address.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text('Servis Adresi', style: theme.textTheme.labelSmall),
+              Text(address, style: theme.textTheme.bodyMedium),
+            ],
+            if (contactName.isNotEmpty ||
+                shownPhone.isNotEmpty ||
+                email.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text('Kontak', style: theme.textTheme.labelSmall),
+              if (contactName.isNotEmpty)
+                Text(contactName, style: theme.textTheme.bodyMedium),
+              if (shownPhone.isNotEmpty)
+                Text(shownPhone, style: theme.textTheme.bodyMedium),
+              if (email.isNotEmpty)
+                Text(email, style: theme.textTheme.bodyMedium),
+            ],
             const SizedBox(height: 12),
             Row(
               children: [

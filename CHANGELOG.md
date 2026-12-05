@@ -31,6 +31,17 @@
   ile otomatik tekrar kaydediliyor. Değer farkı yoksa ekran hiç açılmadan
   sessizce yenilenir; iş durumu çakışmasında sayfa tazelenip aksiyon tek
   dokunuşta kalıyor. Normal akışa hiçbir ekstra adım eklenmiyor.
+- **İş bilgisi kartı:** eleman artık **Müşteri**, **Servis Adresi** ve
+  **Kontak** (ad/telefon/e-posta) bilgilerini ayrı başlıklarla görüyor.
+  `Job.fromJson` sunucunun ayrı `address` (street/district/city) ve `contact`
+  bloklarını da ayrıştırıyor; eski şekilli (`customer.address`) yanıtlar
+  çalışmaya devam ediyor. Yol tarifi koordinat varsa onu, yoksa adres
+  metnini kullanıyor; arama kontakt telefonunu tercih ediyor.
+- **Giriş hatırlama sertleştirmesi (#18):** login ekranına "Kayıtlı girişi
+  sil" aksiyonu eklendi (paylaşılan telefonda bir sonraki eleman boş formla
+  başlar; açık oturuma dokunmaz). Bozuk kayıtlar artık açılışta çökme değil
+  sessizce silinip `null` döner: `LoginProfileStore.read()` ve
+  `SessionStore.read()` tip kontrolleriyle `on Object` yakalar.
 
 ## 1.0.0+1
 

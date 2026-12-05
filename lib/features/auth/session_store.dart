@@ -25,10 +25,18 @@ class SecureSessionStore implements SessionStore {
     final raw = await _storage.read(key: _key);
     if (raw == null || raw.isEmpty) return null;
     try {
-      return Session.fromStored(
-        (jsonDecode(raw) as Map).cast<String, dynamic>(),
-      );
-    } on Exception {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) throw const FormatException('session');
+      final json = decoded.cast<String, dynamic>();
+      // A type-broken entry (e.g. `base_url: 5`) throws a TypeError, which is
+      // an Error not an Exception: catch broadly, drop the record, never let
+      // a corrupt keystore value crash the app on boot.
+      if (json['base_url'] is! String ||
+          (json['database'] != null && json['database'] is! String)) {
+        throw const FormatException('session fields');
+      }
+      return Session.fromStored(json);
+    } on Object {
       await _storage.delete(key: _key);
       return null;
     }
@@ -67,6 +75,10 @@ class LoginProfile {
 abstract class LoginProfileStore {
   Future<LoginProfile?> read();
   Future<void> write(LoginProfile profile);
+
+  /// Forgets the saved login entirely (the "kayıtlı girişi sil" action):
+  /// a shared phone must be able to drop the previous worker's credentials.
+  Future<void> clear();
 }
 
 /// Same keystore as the session: a remembered password must not land in plain
@@ -83,19 +95,39 @@ class SecureLoginProfileStore implements LoginProfileStore {
     final raw = await _storage.read(key: _key);
     if (raw == null || raw.isEmpty) return null;
     try {
-      final json = (jsonDecode(raw) as Map).cast<String, dynamic>();
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) throw const FormatException('profile');
+      final json = decoded.cast<String, dynamic>();
+      // Types are checked per field: a broken value (`server: 5`) would make
+      // the cast below throw a TypeError, which is an Error, not an Exception
+      // — restore() must never crash the app at boot over a corrupt record.
+      final server = json['server'];
+      final login = json['login'];
+      final database = json['database'];
+      final remember = json['remember_password'];
+      final password = json['password'];
+      if (server is! String ||
+          login is! String ||
+          (database != null && database is! String) ||
+          (remember != null && remember is! bool) ||
+          (password != null && password is! String)) {
+        throw const FormatException('profile fields');
+      }
       return LoginProfile(
-        server: json['server'] as String? ?? '',
-        login: json['login'] as String? ?? '',
-        database: json['database'] as String? ?? '',
-        rememberPassword: json['remember_password'] as bool? ?? false,
-        password: json['password'] as String?,
+        server: server,
+        login: login,
+        database: database ?? '',
+        rememberPassword: remember ?? false,
+        password: password,
       );
-    } on Exception {
+    } on Object {
       await _storage.delete(key: _key);
       return null;
     }
   }
+
+  @override
+  Future<void> clear() => _storage.delete(key: _key);
 
   @override
   Future<void> write(LoginProfile profile) => _storage.write(

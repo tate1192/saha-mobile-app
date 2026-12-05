@@ -130,22 +130,26 @@ class FakeApi implements MobileApiBase {
     );
   }
 
+  /// Mutable so tests can inject richer payloads (contacts, address blocks);
+  /// the default keeps the shipped fixture.
+  static Job detail = const Job(
+    id: 5,
+    reference: 'FO/5',
+    subject: 'Kendi isim',
+    status: 'progress',
+    customer: JobCustomer(
+      name: 'Musteri A',
+      phone: '0212',
+      address: 'Istanbul',
+    ),
+    description: 'Klorlama yapilacak',
+    serviceType: 'pest',
+    writeDate: '2026-12-05 09:00:00',
+  );
+
   @override
   Future<Job> jobDetail({required String token, required int jobId}) async {
-    return const Job(
-      id: 5,
-      reference: 'FO/5',
-      subject: 'Kendi isim',
-      status: 'progress',
-      customer: JobCustomer(
-        name: 'Musteri A',
-        phone: '0212',
-        address: 'Istanbul',
-      ),
-      description: 'Klorlama yapilacak',
-      serviceType: 'pest',
-      writeDate: '2026-12-05 09:00:00',
-    );
+    return detail;
   }
 
   @override
@@ -267,6 +271,9 @@ class MemoryProfiles implements LoginProfileStore {
 
   @override
   Future<void> write(LoginProfile profile) async => value = profile;
+
+  @override
+  Future<void> clear() async => value = null;
 }
 
 void main() {
@@ -509,6 +516,70 @@ void main() {
       expect(find.text('İşlerim'), findsOneWidget);
     },
   );
+
+  testWidgets('kayıtlı girişi sil empties the prefilled form (issue #18)', (
+    tester,
+  ) async {
+    final api = FakeApi();
+    final profiles = MemoryProfiles();
+    final auth = AuthController(
+      apiFactory: (_, _) => api,
+      store: MemoryStore(),
+      profiles: profiles,
+    );
+
+    await tester.pumpWidget(SahaApp(auth: auth));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byType(TextFormField).at(0),
+      'test.uzmantem.com',
+    );
+    await tester.enterText(
+      find.byType(TextFormField).at(1),
+      'worker@example.com',
+    );
+    await tester.enterText(find.byType(TextFormField).at(2), 'gizli');
+    await tester.tap(find.text('Şifremi hatırla'));
+    await tester.tap(find.text('Giriş yap'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Çıkış'));
+    await tester.pumpAndSettle();
+
+    // The saved login arrived filled in, and the erase action is offered.
+    expect(profiles.value, isNotNull);
+    expect(find.text('Kayıtlı girişi sil'), findsOneWidget);
+
+    await tester.tap(find.text('Kayıtlı girişi sil'));
+    await tester.pumpAndSettle();
+
+    // The profile is gone from the store and the form is blank again:
+    // the next worker cannot sign in as the previous one by accident.
+    expect(profiles.value, isNull);
+    expect(
+      tester
+          .widget<TextFormField>(find.byType(TextFormField).at(0))
+          .controller
+          ?.text,
+      isEmpty,
+    );
+    expect(
+      tester
+          .widget<TextFormField>(find.byType(TextFormField).at(1))
+          .controller
+          ?.text,
+      isEmpty,
+    );
+    expect(
+      tester
+          .widget<TextFormField>(find.byType(TextFormField).at(2))
+          .controller
+          ?.text,
+      isEmpty,
+    );
+    expect(find.text('Kayıtlı girişi sil'), findsNothing);
+  });
 
   testWidgets('without "remember" the password is not kept across logout', (
     tester,

@@ -470,6 +470,51 @@ void main() {
       });
       expect(job.start?.toUtc(), DateTime.utc(2026, 12, 5, 9));
     });
+
+    test('a job parses the separate address block and contact', () {
+      final job = Job.fromJson(const {
+        'id': 5,
+        'status': 'progress',
+        'customer': {'name': 'Musteri A'},
+        'address': {
+          'street': 'Baglar Cad. 12',
+          'district': 'Kadikoy',
+          'city': 'Istanbul',
+          'lat': '40.98',
+          'lng': 29.03,
+        },
+        'contact': {'name': 'Ayse T.', 'phone': '555 111 22 33'},
+      });
+
+      expect(job.serviceAddress, 'Baglar Cad. 12, Kadikoy, Istanbul');
+      expect(job.contact?.name, 'Ayse T.');
+      expect(job.latitude, closeTo(40.98, 0.001));
+      expect(job.longitude, closeTo(29.03, 0.001));
+      expect(job.callPhone, '555 111 22 33');
+    });
+
+    test('a job without an address block falls back to the customer', () {
+      final job = Job.fromJson(const {
+        'id': 5,
+        'status': 'progress',
+        'customer': {'name': 'M', 'phone': '111', 'address': 'Istanbul'},
+      });
+      expect(job.serviceAddress, 'Istanbul');
+      expect(job.displayAddress, 'Istanbul');
+      expect(job.callPhone, '111');
+      expect(job.contact, isNull);
+    });
+
+    test('an empty contact block inherits the customer phone', () {
+      final job = Job.fromJson(const {
+        'id': 5,
+        'customer': {'name': 'M', 'phone': '222'},
+        'address': {'street': 'Sokak'},
+        'contact': {'name': 'Ayse'},
+      });
+      expect(job.contact?.phone, '222');
+      expect(job.callPhone, '222');
+    });
   });
 
   group('Optimistic concurrency', () {

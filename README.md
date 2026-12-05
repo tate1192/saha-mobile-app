@@ -25,7 +25,7 @@ iş listesi/detayı, durum geçişleri, şema güdümlü form doldurma, imza ve
 |---|---|
 | Giriş (sunucu + e-posta + şifre), oturum geri yükleme, çıkış sonrası giriş bilgisi hatırlama ("Şifremi hatırla") | `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout` |
 | İşlerim listesi, yenile, durum geçişi | `GET /jobs`, `POST /jobs/{id}/status` |
-| İş detayı: müşteri, adres, telefon, yol tarifi, ekip, işe bağlı formlar | `GET /jobs/{id}`, `GET /jobs/{id}/forms` |
+| İş detayı: müşteri, servis adresi, kontak (ad/tel/e-posta), yol tarifi (koordinat öncelikli), ekip, işe bağlı formlar | `GET /jobs/{id}`, `GET /jobs/{id}/forms` |
 | Şemadan üretilen form: metin/sayı/seçim/boolean, satırlar, lookup | `GET /forms/{id}`, `POST /forms/{id}`, `GET /meta/lookup` |
 | İmza (eklentisiz `CustomPaint` pad → PNG base64) | `POST /forms/{id}/signature` |
 | Form tamamlama | `POST /forms/{id}/complete` |

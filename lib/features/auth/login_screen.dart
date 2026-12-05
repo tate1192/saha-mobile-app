@@ -28,7 +28,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   /// Server the remembered login belongs to; typing a different one drops
   /// the autofilled password, like a browser filling only its own origin.
-  late final String _profileServer;
+  late String _profileServer;
 
   /// Databases reported by the server for `_dbServer`; empty until asked.
   List<String> _dbs = const [];
@@ -115,6 +115,25 @@ class _LoginScreenState extends State<LoginScreen> {
         if (widget.auth.errorCode == 'NO_DATABASE') _dbManual = true;
       });
     }
+  }
+
+  /// Forget the saved login on this device (issue #18): the profile leaves
+  /// the keystore and the form goes back to blank. The live session, if any,
+  /// is untouched — this is not a sign-out.
+  Future<void> _forgetLogin() async {
+    await widget.auth.forgetLogin();
+    if (!mounted) return;
+    setState(() {
+      _server.clear();
+      _login.clear();
+      _password.clear();
+      _dbName.clear();
+      _remember = false;
+      _profileServer = '';
+      _db = null;
+      _dbServer = null;
+      _dbs = const [];
+    });
   }
 
   @override
@@ -263,6 +282,17 @@ class _LoginScreenState extends State<LoginScreen> {
                             ],
                           ),
                         ),
+                        // Shared-phone escape hatch (issue #18): one tap drops
+                        // the saved profile so the next worker starts blank.
+                        if (widget.auth.hasSavedLogin)
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton.icon(
+                              onPressed: _forgetLogin,
+                              icon: const Icon(Icons.delete_outline, size: 18),
+                              label: const Text('Kayıtlı girişi sil'),
+                            ),
+                          ),
                         if (error != null) ...[
                           const SizedBox(height: 16),
                           Text(

@@ -97,6 +97,18 @@ class AuthController extends ChangeNotifier {
     }
   }
 
+  /// True when this device still carries a saved login profile.
+  bool get hasSavedLogin => _profile != null;
+
+  /// Forgets the saved login on this device (shared-phone hygiene): the
+  /// profile leaves the keystore and the login screen starts empty again.
+  /// The live session, if any, is untouched.
+  Future<void> forgetLogin() async {
+    _profile = null;
+    await profiles?.clear();
+    notifyListeners();
+  }
+
   Future<void> restore() async {
     _session = await store.read();
     _profile = await profiles?.read();

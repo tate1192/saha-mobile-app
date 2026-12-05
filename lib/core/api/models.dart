@@ -117,6 +117,40 @@ class JobCustomer {
   }
 }
 
+/// The site contact the worker actually meets: name, phone, e-mail. Older
+/// payloads only had `customer.phone` (which is already the contact's number);
+/// the dedicated block wins when the server sends one.
+class JobContact {
+  const JobContact({this.name = '', this.phone = '', this.email = ''});
+
+  final String name;
+  final String phone;
+  final String email;
+
+  bool get isEmpty => name.isEmpty && phone.isEmpty && email.isEmpty;
+
+  factory JobContact.fromJson(Map<String, dynamic> json) {
+    return JobContact(
+      name: json['name'] as String? ?? '',
+      phone: json['phone'] as String? ?? json['mobile'] as String? ?? '',
+      email: json['email'] as String? ?? '',
+    );
+  }
+}
+
+String _joinNonEmpty(Iterable<Object?> parts) {
+  return parts
+      .map((part) => part?.toString().trim() ?? '')
+      .where((part) => part.isNotEmpty)
+      .join(', ');
+}
+
+double? _toDouble(Object? value) {
+  if (value is num) return value.toDouble();
+  if (value is String) return double.tryParse(value);
+  return null;
+}
+
 class Job {
   const Job({
     required this.id,
@@ -132,6 +166,10 @@ class Job {
     this.serviceType = '',
     this.signed = false,
     this.writeDate,
+    this.contact,
+    this.serviceAddress = '',
+    this.latitude,
+    this.longitude,
   });
 
   final int id;
@@ -153,9 +191,60 @@ class Job {
   final String serviceType;
   final bool signed;
 
+  /// The site contact person, when the server sends one (Odoo keeps
+  /// `contact_id` apart from the customer partner).
+  final JobContact? contact;
+
+  /// Where the service happens: the dedicated `address` block when the server
+  /// has one (the delivery address can differ from the customer's billing
+  /// address), otherwise the customer's address. Never null so the card can
+  /// simply check `isNotEmpty`.
+  final String serviceAddress;
+
+  /// Coordinates of the service address; navigation prefers them over the
+  /// text search when the office has geocoded the location.
+  final double? latitude;
+  final double? longitude;
+
+  /// The number to dial: the contact's phone first, the customer's as the
+  /// fallback the older payloads rely on.
+  String get callPhone => contact?.phone.isNotEmpty == true
+      ? contact!.phone
+      : customer?.phone ?? '';
+
+  /// Where the worker navigates: the dedicated service address, or the
+  /// customer's address when the older payloads only carry that.
+  String get displayAddress =>
+      serviceAddress.isNotEmpty ? serviceAddress : (customer?.address ?? '');
+
   factory Job.fromJson(Map<String, dynamic> json) {
     final customer = json['customer'] as Map?;
     final team = json['team'] as Map?;
+    final address = (json['address'] as Map?)?.cast<String, dynamic>();
+    final location = (json['location'] as Map?)?.cast<String, dynamic>();
+    final contact = (json['contact'] as Map?)?.cast<String, dynamic>();
+    // Service address: the structured block wins; a payload that only folds
+    // the address into `customer` keeps working through the fallback.
+    final serviceAddress = address == null
+        ? (customer?['address'] as String? ?? '')
+        : _joinNonEmpty([
+            address['street'] ?? address['name'],
+            address['district'],
+            address['city'],
+            address['zip'],
+          ]);
+    final latitude = _toDouble(address?['lat'] ?? location?['lat']);
+    final longitude = _toDouble(address?['lng'] ?? location?['lng']);
+    var jobContact = contact == null ? null : JobContact.fromJson(contact);
+    if (jobContact != null &&
+        jobContact.phone.isEmpty &&
+        customer?['phone'] is String) {
+      jobContact = JobContact(
+        name: jobContact.name,
+        phone: customer!['phone'] as String,
+        email: jobContact.email,
+      );
+    }
     return Job(
       id: json['id'] as int? ?? 0,
       reference: json['reference'] as String? ?? '',
@@ -172,6 +261,10 @@ class Job {
       serviceType: json['type'] as String? ?? '',
       signed: json['signed'] as bool? ?? false,
       writeDate: json['write_date'] as String?,
+      contact: jobContact,
+      serviceAddress: serviceAddress,
+      latitude: latitude,
+      longitude: longitude,
     );
   }
 
@@ -190,6 +283,10 @@ class Job {
       serviceType: serviceType,
       signed: signed,
       writeDate: writeDate,
+      contact: contact,
+      serviceAddress: serviceAddress,
+      latitude: latitude,
+      longitude: longitude,
     );
   }
 
