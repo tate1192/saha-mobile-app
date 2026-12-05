@@ -17,7 +17,8 @@ void main() async {
   runApp(
     SahaApp(
       auth: AuthController(
-        apiFactory: (baseUrl) => MobileApi(baseUrl: baseUrl),
+        apiFactory: (baseUrl, database) =>
+            MobileApi(baseUrl: baseUrl, database: database),
         store: SecureSessionStore(),
         // Writes tapped without signal survive a restart here.
         outbox: Outbox(PrefsOutboxStore()),

@@ -25,7 +25,9 @@ class SecureSessionStore implements SessionStore {
     final raw = await _storage.read(key: _key);
     if (raw == null || raw.isEmpty) return null;
     try {
-      return Session.fromStored((jsonDecode(raw) as Map).cast<String, dynamic>());
+      return Session.fromStored(
+        (jsonDecode(raw) as Map).cast<String, dynamic>(),
+      );
     } on Exception {
       await _storage.delete(key: _key);
       return null;

@@ -8,7 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'login_flow_test.dart' show FakeApi, MemoryStore;
 
 AuthController _auth() =>
-    AuthController(apiFactory: (_) => FakeApi(), store: MemoryStore());
+    AuthController(apiFactory: (_, _) => FakeApi(), store: MemoryStore());
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));

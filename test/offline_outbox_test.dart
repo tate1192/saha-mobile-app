@@ -8,7 +8,7 @@ import 'login_flow_test.dart' show FakeApi, MemoryStore;
 
 Future<AuthController> _signedIn(FakeApi api, Outbox outbox) async {
   final auth = AuthController(
-    apiFactory: (_) => api,
+    apiFactory: (_, _) => api,
     store: MemoryStore(),
     outbox: outbox,
   );

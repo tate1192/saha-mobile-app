@@ -39,6 +39,7 @@ class Session {
     required this.accessToken,
     required this.refreshToken,
     required this.user,
+    this.database = '',
   });
 
   final String baseUrl;
@@ -46,9 +47,18 @@ class Session {
   final String refreshToken;
   final ApiUser user;
 
-  factory Session.fromJson(String baseUrl, Map<String, dynamic> json) {
+  /// Odoo database the session was opened on (`X-Odoo-Database`). Empty when
+  /// the server runs a single database and picks it itself.
+  final String database;
+
+  factory Session.fromJson(
+    String baseUrl,
+    Map<String, dynamic> json, {
+    String database = '',
+  }) {
     return Session(
       baseUrl: baseUrl,
+      database: database,
       accessToken: json['access_token'] as String? ?? '',
       refreshToken: json['refresh_token'] as String? ?? '',
       user: ApiUser.fromJson(
@@ -59,13 +69,18 @@ class Session {
 
   Map<String, dynamic> toJson() => {
     'base_url': baseUrl,
+    'database': database,
     'access_token': accessToken,
     'refresh_token': refreshToken,
     'user': user.toJson(),
   };
 
   factory Session.fromStored(Map<String, dynamic> json) {
-    return Session.fromJson(json['base_url'] as String? ?? '', json);
+    return Session.fromJson(
+      json['base_url'] as String? ?? '',
+      json,
+      database: json['database'] as String? ?? '',
+    );
   }
 }
 

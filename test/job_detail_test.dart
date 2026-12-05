@@ -6,7 +6,7 @@ import 'package:saha_mobile_app/features/jobs/job_detail_screen.dart';
 import 'login_flow_test.dart' show FakeApi, MemoryStore;
 
 Future<AuthController> _auth(FakeApi api) async {
-  final auth = AuthController(apiFactory: (_) => api, store: MemoryStore());
+  final auth = AuthController(apiFactory: (_, _) => api, store: MemoryStore());
   await auth.restore();
   await auth.signIn(
     server: 'test.uzmantem.com',

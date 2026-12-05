@@ -67,7 +67,9 @@ class AppTheme {
   }
 
   static ThemeData _build(ColorScheme scheme, {required bool isDark}) {
-    final text = isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary;
+    final text = isDark
+        ? AppColors.darkTextPrimary
+        : AppColors.lightTextPrimary;
     final muted = isDark
         ? AppColors.darkTextSecondary
         : AppColors.lightTextSecondary;
@@ -99,7 +101,9 @@ class AppTheme {
         bodySmall: TextStyle(fontSize: 12, color: muted, height: 1.3),
       ),
       appBarTheme: AppBarTheme(
-        backgroundColor: isDark ? AppColors.darkSurface : AppColors.lightSurface,
+        backgroundColor: isDark
+            ? AppColors.darkSurface
+            : AppColors.lightSurface,
         foregroundColor: text,
         elevation: 0,
         scrolledUnderElevation: 1,
@@ -126,7 +130,9 @@ class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: isDark ? AppColors.darkSurfaceAlt : const Color(0xFF1F2937),
+        backgroundColor: isDark
+            ? AppColors.darkSurfaceAlt
+            : const Color(0xFF1F2937),
       ),
     );
   }

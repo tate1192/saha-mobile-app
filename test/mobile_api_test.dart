@@ -76,7 +76,10 @@ http.Response _json(Map<String, dynamic> body, [int status = 200]) {
 void main() {
   group('MobileApi', () {
     test('normalizes the server the user typed', () {
-      expect(MobileApi.normalizeBaseUrl('truncservis.com'), 'https://truncservis.com');
+      expect(
+        MobileApi.normalizeBaseUrl('truncservis.com'),
+        'https://truncservis.com',
+      );
       expect(MobileApi.normalizeBaseUrl('HTTPS://x.com/'), 'HTTPS://x.com');
       expect(MobileApi.normalizeBaseUrl('  '), '');
     });
@@ -104,6 +107,67 @@ void main() {
       expect(session.accessToken, 'access-1');
       expect(session.baseUrl, 'https://test.uzmantem.com');
       expect(session.user.employeeId, 7);
+    });
+
+    test('databases() reads the server database list', () async {
+      late http.Request captured;
+      final api = MobileApi(
+        baseUrl: 'test.uzmantem.com',
+        client: MockClient((request) async {
+          captured = request;
+          return http.Response(
+            jsonEncode({
+              'jsonrpc': '2.0',
+              'result': ['test_uzman', 'saha_demo'],
+            }),
+            200,
+          );
+        }),
+      );
+
+      expect(await api.databases(), ['saha_demo', 'test_uzman']);
+      expect(
+        captured.url.toString(),
+        'https://test.uzmantem.com/web/database/list',
+      );
+    });
+
+    test('databases() is empty when the server hides the list', () async {
+      final api = MobileApi(
+        baseUrl: 'test.uzmantem.com',
+        client: MockClient(
+          (request) async => _json({
+            'jsonrpc': '2.0',
+            'error': {
+              'code': 0,
+              'message': 'Odoo Server Error',
+              'data': {'name': 'odoo.exceptions.AccessDenied'},
+            },
+          }),
+        ),
+      );
+
+      expect(await api.databases(), isEmpty);
+    });
+
+    test('a pinned database travels as X-Odoo-Database', () async {
+      late http.Request captured;
+      final api = MobileApi(
+        baseUrl: 'test.uzmantem.com',
+        database: 'saha_demo',
+        client: MockClient((request) async {
+          captured = request;
+          return http.Response(jsonEncode(_loginBody), 200);
+        }),
+      );
+
+      final session = await api.login(
+        login: 'worker@example.com',
+        password: 'gizli',
+      );
+
+      expect(captured.headers['X-Odoo-Database'], 'saha_demo');
+      expect(session.database, 'saha_demo');
     });
 
     test('a rejected login surfaces the server message', () async {
@@ -160,7 +224,12 @@ void main() {
                     'team': {'id': 1, 'name': 'Ekip 1'},
                   },
                 ],
-                'pagination': {'page': 1, 'page_size': 20, 'total': 1, 'has_more': false},
+                'pagination': {
+                  'page': 1,
+                  'page_size': 20,
+                  'total': 1,
+                  'has_more': false,
+                },
               },
             }),
             200,
@@ -186,7 +255,12 @@ void main() {
           return http.Response(
             jsonEncode({
               'ok': true,
-              'data': {'id': 5, 'reference': 'FO/5', 'subject': 'x', 'status': 'done'},
+              'data': {
+                'id': 5,
+                'reference': 'FO/5',
+                'subject': 'x',
+                'status': 'done',
+              },
             }),
             200,
           );
@@ -211,7 +285,13 @@ void main() {
         baseUrl: 'https://test.uzmantem.com',
         client: MockClient((request) async {
           calls.add('${request.method} ${request.url.path}');
-          return _json(_formPayload(status: request.url.path.endsWith('/complete') ? 'completed' : 'new'));
+          return _json(
+            _formPayload(
+              status: request.url.path.endsWith('/complete')
+                  ? 'completed'
+                  : 'new',
+            ),
+          );
         }),
       );
 
@@ -271,7 +351,9 @@ void main() {
 
       await expectLater(
         api.jobs(token: 'access-1'),
-        throwsA(isA<ApiException>().having((error) => error.code, 'code', 'NETWORK')),
+        throwsA(
+          isA<ApiException>().having((error) => error.code, 'code', 'NETWORK'),
+        ),
       );
     });
   });

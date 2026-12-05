@@ -23,6 +23,12 @@ class ApiException implements Exception {
 
 /// Every call the app makes against the Odoo module `field_operation_mobile`.
 abstract class MobileApiBase {
+  /// Databases the server publishes on `/web/database/list`.
+  ///
+  /// Empty means the server hides the list (`list_db = False`) or is not an
+  /// Odoo at all; the caller then has to live with the server's own default.
+  Future<List<String>> databases();
+
   Future<Session> login({
     required String login,
     required String password,
@@ -76,12 +82,17 @@ abstract class MobileApiBase {
 }
 
 class MobileApi implements MobileApiBase {
-  MobileApi({required String baseUrl, http.Client? client})
+  MobileApi({required String baseUrl, this.database = '', http.Client? client})
     : baseUrl = normalizeBaseUrl(baseUrl),
       _client = client ?? http.Client();
 
   final String baseUrl;
   final http.Client _client;
+
+  /// Odoo database to pin every request to. Odoo resolves it from the
+  /// `X-Odoo-Database` header; without it a server with several databases
+  /// answers 404 "No database is selected".
+  final String database;
 
   /// `truncservis.com`, `https://truncservis.com/` → `https://truncservis.com`.
   static String normalizeBaseUrl(String value) {
@@ -100,8 +111,44 @@ class MobileApi implements MobileApiBase {
 
   Map<String, String> _headers(String? token) => {
     'Content-Type': 'application/json',
+    if (database.isNotEmpty) 'X-Odoo-Database': database,
     if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
   };
+
+  /// `/web/database/list` is Odoo's own JSON-RPC endpoint; it is the only way
+  /// to learn the database name before a session exists.
+  @override
+  Future<List<String>> databases() async {
+    late http.Response response;
+    try {
+      response = await _client
+          .post(
+            Uri.parse('$baseUrl/web/database/list'),
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'jsonrpc': '2.0',
+              'method': 'call',
+              'params': <String, dynamic>{},
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+    } on Exception {
+      throw ApiException(
+        'NETWORK',
+        'Sunucuya ulaşılamadı. Adresi ve bağlantıyı kontrol et.',
+      );
+    }
+    if (response.statusCode != 200) return const [];
+    final Object? payload;
+    try {
+      payload = jsonDecode(utf8.decode(response.bodyBytes));
+    } on Exception {
+      return const [];
+    }
+    // AccessDenied (``list_db = False``) arrives as an ``error`` member.
+    if (payload is! Map || payload['result'] is! List) return const [];
+    return (payload['result'] as List).whereType<String>().toList()..sort();
+  }
 
   @override
   Future<Session> login({
@@ -114,7 +161,7 @@ class MobileApi implements MobileApiBase {
       '/auth/login',
       body: {'login': login, 'password': password, 'device_name': deviceName},
     );
-    return Session.fromJson(baseUrl, data);
+    return Session.fromJson(baseUrl, data, database: database);
   }
 
   @override
@@ -274,12 +321,24 @@ class MobileApi implements MobileApiBase {
   }
 
   Map<String, dynamic> _unwrap(http.Response response) {
+    final body = utf8.decode(response.bodyBytes);
+    // Odoo answers HTML when no database could be resolved (several databases
+    // and no ``X-Odoo-Database`` header). That is not a broken response: the
+    // database name is missing, and the user can supply it.
+    if (response.statusCode == 404 &&
+        body.contains('No database is selected')) {
+      throw ApiException(
+        'NO_DATABASE',
+        'Sunucuda veritabanı seçili değil. Veritabanı adını yazıp tekrar dene.',
+        status: response.statusCode,
+      );
+    }
+
     Map<String, dynamic> payload;
     try {
       // Turkish text arrives as UTF-8; ``response.body`` decodes as latin1
       // when the server omits the charset, which mangles every message.
-      payload = (jsonDecode(utf8.decode(response.bodyBytes)) as Map)
-          .cast<String, dynamic>();
+      payload = (jsonDecode(body) as Map).cast<String, dynamic>();
     } on Exception {
       throw ApiException(
         'BAD_RESPONSE',

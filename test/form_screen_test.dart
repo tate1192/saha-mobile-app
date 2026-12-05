@@ -6,7 +6,7 @@ import 'package:saha_mobile_app/features/forms/form_screen.dart';
 import 'login_flow_test.dart' show FakeApi, MemoryStore;
 
 AuthController _auth(FakeApi api) =>
-    AuthController(apiFactory: (_) => api, store: MemoryStore());
+    AuthController(apiFactory: (_, _) => api, store: MemoryStore());
 
 void main() {
   testWidgets('form screen renders the server schema and saves typed values', (
@@ -21,7 +21,9 @@ void main() {
       password: 'x',
     );
 
-    await tester.pumpWidget(MaterialApp(home: FormScreen(auth: auth, formId: 9)));
+    await tester.pumpWidget(
+      MaterialApp(home: FormScreen(auth: auth, formId: 9)),
+    );
     await tester.pumpAndSettle();
 
     // The label comes from the schema payload, not from the app.
@@ -47,7 +49,9 @@ void main() {
       password: 'x',
     );
 
-    await tester.pumpWidget(MaterialApp(home: FormScreen(auth: auth, formId: 9)));
+    await tester.pumpWidget(
+      MaterialApp(home: FormScreen(auth: auth, formId: 9)),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('Tamamla'), findsOneWidget);

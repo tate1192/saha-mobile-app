@@ -33,19 +33,24 @@ class AuthController extends ChangeNotifier {
     Outbox? outbox,
   }) : outbox = outbox ?? Outbox(MemoryOutboxStore());
 
-  final MobileApiBase Function(String baseUrl) apiFactory;
+  final MobileApiBase Function(String baseUrl, String database) apiFactory;
   final SessionStore store;
   final Outbox outbox;
 
   Session? _session;
   MobileApiBase? _api;
   String? _error;
+  String? _errorCode;
   bool _busy = false;
   bool _restoring = true;
   int _pending = 0;
 
   Session? get session => _session;
   String? get error => _error;
+
+  /// Machine code of the last failure (`NO_DATABASE`, `INVALID_CREDENTIALS`),
+  /// so the form can react differently instead of only printing text.
+  String? get errorCode => _errorCode;
   bool get busy => _busy;
   bool get restoring => _restoring;
   bool get isSignedIn => _session != null;
@@ -56,10 +61,25 @@ class AuthController extends ChangeNotifier {
   /// Last server the user signed in to, so the field does not start empty.
   String get lastServer => _session?.baseUrl ?? '';
 
+  /// Database the current session runs on; empty on single-database servers.
+  String get database => _session?.database ?? '';
+
+  /// Databases the server offers, so the login screen can pick the only one
+  /// without asking. An unreachable or closed-off server yields an empty list.
+  Future<List<String>> databases(String server) async {
+    final baseUrl = MobileApi.normalizeBaseUrl(server);
+    if (baseUrl.isEmpty) return const [];
+    try {
+      return await apiFactory(baseUrl, '').databases();
+    } on ApiException {
+      return const [];
+    }
+  }
+
   Future<void> restore() async {
     _session = await store.read();
     if (_session != null) {
-      _api = apiFactory(_session!.baseUrl);
+      _api = apiFactory(_session!.baseUrl, _session!.database);
       _pending = await outbox.count();
     }
     _restoring = false;
@@ -70,8 +90,10 @@ class AuthController extends ChangeNotifier {
     required String server,
     required String login,
     required String password,
+    String database = '',
   }) async {
     _error = null;
+    _errorCode = null;
     final baseUrl = MobileApi.normalizeBaseUrl(server);
     if (baseUrl.isEmpty) {
       _error = 'Sunucu adresi zorunlu.';
@@ -82,7 +104,7 @@ class AuthController extends ChangeNotifier {
     _busy = true;
     notifyListeners();
     try {
-      final api = apiFactory(baseUrl);
+      final api = apiFactory(baseUrl, database);
       final session = await api.login(login: login, password: password);
       _api = api;
       _session = session;
@@ -91,6 +113,7 @@ class AuthController extends ChangeNotifier {
       return true;
     } on ApiException catch (caught) {
       _error = caught.message;
+      _errorCode = caught.code;
       return false;
     } finally {
       _busy = false;
