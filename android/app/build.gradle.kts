@@ -29,11 +29,34 @@ android {
         versionName = flutter.versionName
     }
 
+    // Sabit imza anahtari: CI her kosuda yeni bir debug anahtari uretiyor, bu yuzden
+    // APK'nin imzasi degisiyor ve telefonda uzerine kurulum "paket cakismasi" ile
+    // reddediliyordu. Anahtar GH secret'larindan gelir (SAHA_KEYSTORE*); yoksa debug.
+    signingConfigs {
+        create("saha") {
+            val storePath = System.getenv("SAHA_KEYSTORE")
+            if (storePath != null) {
+                storeFile = file(storePath)
+                storeType = "PKCS12"
+                storePassword = System.getenv("SAHA_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("SAHA_KEY_ALIAS")
+                keyPassword = System.getenv("SAHA_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (System.getenv("SAHA_KEYSTORE") != null) {
+                signingConfigs.getByName("saha")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+        }
+        debug {
+            if (System.getenv("SAHA_KEYSTORE") != null) {
+                signingConfig = signingConfigs.getByName("saha")
+            }
         }
     }
 }

@@ -34,8 +34,25 @@ jobs:
       - name: Testler
         run: flutter test
 
+      - name: İmza anahtarı
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::warning::SAHA_KEYSTORE_B64 tanımlı değil, APK debug anahtarıyla imzalanacak"
+            exit 0
+          fi
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/saha.p12"
+          echo "SAHA_KEYSTORE=$RUNNER_TEMP/saha.p12" >> "$GITHUB_ENV"
+        env:
+          KEYSTORE_B64: ${{ secrets.SAHA_KEYSTORE_B64 }}
+
       - name: Debug APK derlemesi
-        run: flutter build apk --debug
+        run: |
+          VC=$(git rev-list --count HEAD)
+          flutter build apk --debug --build-name "1.0.$VC" --build-number "$VC"
+        env:
+          SAHA_KEYSTORE_PASSWORD: ${{ secrets.SAHA_KEYSTORE_PASSWORD }}
+          SAHA_KEY_ALIAS: ${{ secrets.SAHA_KEY_ALIAS }}
+          SAHA_KEY_PASSWORD: ${{ secrets.SAHA_KEY_PASSWORD }}
 
       - name: APK yükle
         uses: actions/upload-artifact@v4
