@@ -13,6 +13,9 @@ class FakeApi implements MobileApiBase {
   final ApiException? failWith;
   int statusCalls = 0;
 
+  /// Set to make every write fail, to exercise the offline queue.
+  ApiException? writeFailure;
+
   @override
   Future<Session> login({
     required String login,
@@ -42,7 +45,11 @@ class FakeApi implements MobileApiBase {
           reference: 'FO/5',
           subject: 'Kendi isim',
           status: 'progress',
-          customer: JobCustomer(name: 'Musteri A', phone: '0212', address: 'Istanbul'),
+          customer: JobCustomer(
+            name: 'Musteri A',
+            phone: '0212',
+            address: 'Istanbul',
+          ),
         ),
       ],
       total: 1,
@@ -56,8 +63,31 @@ class FakeApi implements MobileApiBase {
     required int jobId,
     required String status,
   }) async {
+    if (writeFailure != null) throw writeFailure!;
     statusCalls += 1;
-    return Job(id: jobId, reference: 'FO/5', subject: 'Kendi isim', status: status);
+    return Job(
+      id: jobId,
+      reference: 'FO/5',
+      subject: 'Kendi isim',
+      status: status,
+    );
+  }
+
+  @override
+  Future<Job> jobDetail({required String token, required int jobId}) async {
+    return const Job(
+      id: 5,
+      reference: 'FO/5',
+      subject: 'Kendi isim',
+      status: 'progress',
+      customer: JobCustomer(
+        name: 'Musteri A',
+        phone: '0212',
+        address: 'Istanbul',
+      ),
+      description: 'Klorlama yapilacak',
+      serviceType: 'pest',
+    );
   }
 
   @override
@@ -87,6 +117,7 @@ class FakeApi implements MobileApiBase {
     required Map<String, dynamic> values,
     List<Map<String, dynamic>>? lines,
   }) async {
+    if (writeFailure != null) throw writeFailure!;
     savedValues = values;
     return form;
   }
@@ -162,8 +193,14 @@ void main() {
 
     expect(find.text('Sunucu adresi'), findsOneWidget);
 
-    await tester.enterText(find.byType(TextFormField).at(0), 'test.uzmantem.com');
-    await tester.enterText(find.byType(TextFormField).at(1), 'worker@example.com');
+    await tester.enterText(
+      find.byType(TextFormField).at(0),
+      'test.uzmantem.com',
+    );
+    await tester.enterText(
+      find.byType(TextFormField).at(1),
+      'worker@example.com',
+    );
     await tester.enterText(find.byType(TextFormField).at(2), 'gizli');
     await tester.tap(find.text('Giriş yap'));
     await tester.pumpAndSettle();
@@ -181,15 +218,24 @@ void main() {
     tester,
   ) async {
     final api = FakeApi(
-      failWith: ApiException('INVALID_CREDENTIALS', 'E-posta veya şifre hatalı.'),
+      failWith: ApiException(
+        'INVALID_CREDENTIALS',
+        'E-posta veya şifre hatalı.',
+      ),
     );
     final auth = AuthController(apiFactory: (_) => api, store: MemoryStore());
 
     await tester.pumpWidget(SahaApp(auth: auth));
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.byType(TextFormField).at(0), 'test.uzmantem.com');
-    await tester.enterText(find.byType(TextFormField).at(1), 'worker@example.com');
+    await tester.enterText(
+      find.byType(TextFormField).at(0),
+      'test.uzmantem.com',
+    );
+    await tester.enterText(
+      find.byType(TextFormField).at(1),
+      'worker@example.com',
+    );
     await tester.enterText(find.byType(TextFormField).at(2), 'yanlis');
     await tester.tap(find.text('Giriş yap'));
     await tester.pumpAndSettle();

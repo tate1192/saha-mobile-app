@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'core/api/mobile_api.dart';
+import 'core/offline/outbox.dart';
 import 'features/auth/auth_controller.dart';
 import 'features/auth/login_screen.dart';
 import 'features/auth/session_store.dart';
@@ -18,6 +19,8 @@ void main() async {
       auth: AuthController(
         apiFactory: (baseUrl) => MobileApi(baseUrl: baseUrl),
         store: SecureSessionStore(),
+        // Writes tapped without signal survive a restart here.
+        outbox: Outbox(PrefsOutboxStore()),
       ),
       theme: themeController,
     ),
@@ -34,7 +37,7 @@ class SahaApp extends StatefulWidget {
   State<SahaApp> createState() => _SahaAppState();
 }
 
-class _SahaAppState extends State<SahaApp> {
+class _SahaAppState extends State<SahaApp> with WidgetsBindingObserver {
   ThemeController? _fallback;
 
   ThemeController get _theme =>
@@ -43,7 +46,23 @@ class _SahaAppState extends State<SahaApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.auth.restore();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Coming back from the background is the moment signal usually returned:
+    // push whatever the worker did while offline.
+    if (state == AppLifecycleState.resumed && widget.auth.isSignedIn) {
+      widget.auth.flushOutbox();
+    }
   }
 
   @override

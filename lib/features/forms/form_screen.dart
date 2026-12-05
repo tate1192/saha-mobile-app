@@ -79,7 +79,8 @@ class _FormScreenState extends State<FormScreen> {
         }
       }
       _lines = [
-        for (final record in form.lines?.records ?? const <Map<String, dynamic>>[])
+        for (final record
+            in form.lines?.records ?? const <Map<String, dynamic>>[])
           Map<String, dynamic>.from(record),
       ];
       if (!mounted) return;
@@ -125,31 +126,47 @@ class _FormScreenState extends State<FormScreen> {
     return values;
   }
 
-  Future<void> _save({bool quiet = false}) async {
+  Future<bool> _save({bool quiet = false}) async {
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      final form = await widget.auth.saveForm(
+      final result = await widget.auth.saveForm(
         widget.formId,
         _collectValues(),
         _form?.lines == null ? null : _lines,
       );
-      if (!mounted) return;
-      setState(() => _form = form);
+      if (!mounted) return false;
+      final form = result.form;
+      if (form != null) setState(() => _form = form);
+      if (result.queued) {
+        if (!quiet) {
+          _toast(
+            'Bağlantı yok. Form cihazda saklandı, bağlantı gelince gönderilecek.',
+          );
+        }
+        return false;
+      }
       if (!quiet) _toast('Kaydedildi');
+      return true;
     } on Exception catch (caught) {
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() => _error = caught.toString());
+      return false;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _complete() async {
-    await _save(quiet: true);
-    if (!mounted) return;
+    // A queued save would make "Tamamla" report success while the office still
+    // sees the old form: say it plainly instead.
+    final saved = await _save(quiet: true);
+    if (!saved || !mounted) {
+      _toast('Form sunucuya ulaşmadı. Tamamlamak için bağlantı gerekiyor.');
+      return;
+    }
     setState(() => _busy = true);
     try {
       final form = await widget.auth.completeForm(widget.formId);
@@ -165,7 +182,8 @@ class _FormScreenState extends State<FormScreen> {
   }
 
   void _toast(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _captureSignature() async {
@@ -531,7 +549,10 @@ class _LookupDialogState extends State<_LookupDialog> {
       _error = null;
     });
     try {
-      final records = await widget.auth.lookup(widget.spec.relation ?? '', query);
+      final records = await widget.auth.lookup(
+        widget.spec.relation ?? '',
+        query,
+      );
       if (!mounted) return;
       setState(() {
         _records = records;
@@ -564,9 +585,7 @@ class _LookupDialogState extends State<_LookupDialog> {
             ),
             const SizedBox(height: 8),
             if (_loading)
-              const Expanded(
-                child: Center(child: CircularProgressIndicator()),
-              )
+              const Expanded(child: Center(child: CircularProgressIndicator()))
             else if (_error != null)
               Expanded(child: Center(child: Text(_error!)))
             else
@@ -576,10 +595,9 @@ class _LookupDialogState extends State<_LookupDialog> {
                     for (final record in _records)
                       ListTile(
                         title: Text(record.value),
-                        onTap: () => Navigator.of(context).pop({
-                          'id': record.key,
-                          'name': record.value,
-                        }),
+                        onTap: () =>
+                            Navigator.of(context)
+                                .pop({'id': record.key, 'name': record.value}),
                       ),
                   ],
                 ),
@@ -649,10 +667,7 @@ class _SignatureSheetState extends State<_SignatureSheet> {
               ),
             ),
             const SizedBox(height: 12),
-            SignaturePad(
-              key: _padKey,
-              onChanged: (image) => _image = image,
-            ),
+            SignaturePad(key: _padKey, onChanged: (image) => _image = image),
             const SizedBox(height: 12),
             FilledButton(
               onPressed: _busy
@@ -662,9 +677,7 @@ class _SignatureSheetState extends State<_SignatureSheet> {
                       final image = _image;
                       if (name.isEmpty || image == null) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Ad ve imza gerekli.'),
-                          ),
+                          const SnackBar(content: Text('Ad ve imza gerekli.')),
                         );
                         return;
                       }

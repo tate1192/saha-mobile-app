@@ -1,0 +1,371 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../core/api/form_models.dart';
+import '../../core/api/models.dart';
+import '../auth/auth_controller.dart';
+import '../forms/form_screen.dart';
+
+const _statusLabels = {
+  'draft': 'Taslak',
+  'planned': 'Planlandı',
+  'progress': 'Devam ediyor',
+  'done': 'Tamamlandı',
+  'cancel': 'İptal',
+};
+
+String _shortDate(DateTime? value) {
+  if (value == null) return '—';
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${two(value.day)}.${two(value.month)}.${value.year} '
+      '${two(value.hour)}:${two(value.minute)}';
+}
+
+/// One job with everything the field worker needs on site: who to call, where
+/// to go, what was asked, and the forms that close it.
+class JobDetailScreen extends StatefulWidget {
+  const JobDetailScreen({
+    super.key,
+    required this.auth,
+    required this.jobId,
+    this.initial,
+  });
+
+  final AuthController auth;
+  final int jobId;
+
+  /// The row from the list, shown while the detail call is in flight so the
+  /// screen never opens empty.
+  final Job? initial;
+
+  @override
+  State<JobDetailScreen> createState() => _JobDetailScreenState();
+}
+
+class _JobDetailScreenState extends State<JobDetailScreen> {
+  Job? _job;
+  List<FormSummary> _forms = const [];
+  bool _loading = true;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _job = widget.initial;
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final job = await widget.auth.jobDetail(widget.jobId);
+      final forms = await widget.auth.jobForms(widget.jobId);
+      if (!mounted) return;
+      setState(() {
+        _job = job;
+        _forms = forms;
+      });
+    } on Exception catch (caught) {
+      if (!mounted) return;
+      setState(() => _error = caught.toString());
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _setStatus(String status) async {
+    final job = _job;
+    if (job == null) return;
+    setState(() => _busy = true);
+    try {
+      final result = await widget.auth.setJobStatus(job, status);
+      if (!mounted) return;
+      setState(() => _job = result.job);
+      if (result.message != null) _toast(result.message!);
+    } on Exception catch (caught) {
+      if (!mounted) return;
+      _toast(caught.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _openForm(FormSummary form) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => FormScreen(auth: widget.auth, formId: form.id),
+      ),
+    );
+    if (mounted) _load();
+  }
+
+  void _toast(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _call(String phone) async {
+    final uri = Uri(scheme: 'tel', path: phone.replaceAll(' ', ''));
+    if (!await launchUrl(uri)) {
+      if (mounted) _toast('Arama başlatılamadı: $phone');
+    }
+  }
+
+  Future<void> _navigate(String address) async {
+    final uri = Uri.https('maps.google.com', '/', {'q': address});
+    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      if (mounted) _toast('Harita açılamadı: $address');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final job = _job;
+    return Scaffold(
+      appBar: AppBar(title: Text(job?.reference ?? 'İş')),
+      body: RefreshIndicator(onRefresh: _load, child: _buildBody(job)),
+      bottomNavigationBar: job == null || job.isClosed
+          ? null
+          : SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    if (job.status != 'progress')
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: _busy
+                              ? null
+                              : () => _setStatus('progress'),
+                          child: const Text('Başladım'),
+                        ),
+                      ),
+                    if (job.status == 'progress')
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: _busy ? null : () => _setStatus('done'),
+                          child: const Text('Bitirdim'),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+    );
+  }
+
+  Widget _buildBody(Job? job) {
+    if (job == null) {
+      // No cached row and the detail call has not answered (yet or at all).
+      if (_loading && _error == null) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      return ListView(
+        padding: const EdgeInsets.all(24),
+        children: [
+          Text(
+            _error ?? 'İş yüklenemedi.',
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+          const SizedBox(height: 16),
+          OutlinedButton(onPressed: _load, child: const Text('Tekrar dene')),
+        ],
+      );
+    }
+
+    final theme = Theme.of(context);
+    final customer = job.customer;
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                job.subject.isEmpty ? job.reference : job.subject,
+                style: theme.textTheme.titleLarge,
+              ),
+            ),
+            Chip(label: Text(_statusLabels[job.status] ?? job.status)),
+          ],
+        ),
+        if (job.serviceType.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(job.serviceType, style: theme.textTheme.bodySmall),
+          ),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              'Son yenileme başarısız: $_error',
+              style: TextStyle(color: theme.colorScheme.error),
+            ),
+          ),
+        const SizedBox(height: 16),
+        if (customer != null)
+          _CustomerCard(
+            customer: customer,
+            onCall: customer.phone.isEmpty ? null : () => _call(customer.phone),
+            onNavigate: customer.address.isEmpty
+                ? null
+                : () => _navigate(customer.address),
+          ),
+        const SizedBox(height: 12),
+        Card(
+          child: Column(
+            children: [
+              _InfoRow(label: 'Başlangıç', value: _shortDate(job.start)),
+              _InfoRow(label: 'Bitiş', value: _shortDate(job.end)),
+              if (job.teamName != null)
+                _InfoRow(label: 'Ekip', value: job.teamName!),
+            ],
+          ),
+        ),
+        if (job.description.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          _Section(title: 'Yapılacak iş', body: job.description),
+        ],
+        if (job.solution.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          _Section(title: 'Yapılan', body: job.solution),
+        ],
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Text('Formlar', style: theme.textTheme.titleMedium),
+            const SizedBox(width: 8),
+            if (_forms.isNotEmpty)
+              Text('${_forms.length}', style: theme.textTheme.bodySmall),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (_forms.isEmpty)
+          Text('Bu işe bağlı form yok.', style: theme.textTheme.bodySmall)
+        else
+          for (final form in _forms)
+            Card(
+              child: ListTile(
+                title: Text(form.reference),
+                subtitle: Text(
+                  [
+                    form.serviceType.isEmpty ? 'Form' : form.serviceType,
+                    form.status,
+                    if (form.signed) 'imzalı',
+                  ].join(' · '),
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _openForm(form),
+              ),
+            ),
+      ],
+    );
+  }
+}
+
+class _CustomerCard extends StatelessWidget {
+  const _CustomerCard({required this.customer, this.onCall, this.onNavigate});
+
+  final JobCustomer customer;
+  final VoidCallback? onCall;
+  final VoidCallback? onNavigate;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(customer.name, style: theme.textTheme.titleMedium),
+            if (customer.address.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(customer.address, style: theme.textTheme.bodySmall),
+              ),
+            if (customer.phone.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(customer.phone, style: theme.textTheme.bodySmall),
+              ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: onCall,
+                    icon: const Icon(Icons.phone),
+                    label: const Text('Ara'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: onNavigate,
+                    icon: const Icon(Icons.map_outlined),
+                    label: const Text('Yol tarifi'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _InfoRow extends StatelessWidget {
+  const _InfoRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 96,
+            child: Text(label, style: Theme.of(context).textTheme.bodySmall),
+          ),
+          Expanded(child: Text(value)),
+        ],
+      ),
+    );
+  }
+}
+
+class _Section extends StatelessWidget {
+  const _Section({required this.title, required this.body});
+
+  final String title;
+  final String body;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: theme.textTheme.titleSmall),
+            const SizedBox(height: 6),
+            Text(body),
+          ],
+        ),
+      ),
+    );
+  }
+}

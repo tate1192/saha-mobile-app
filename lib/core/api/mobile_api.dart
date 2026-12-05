@@ -15,6 +15,10 @@ class ApiException implements Exception {
 
   @override
   String toString() => message;
+
+  /// The request never reached the server: no signal, DNS down, timeout.
+  /// Safe to queue and replay; anything else was answered by Odoo.
+  bool get isOffline => code == 'NETWORK';
 }
 
 /// Every call the app makes against the Odoo module `field_operation_mobile`.
@@ -38,15 +42,14 @@ abstract class MobileApiBase {
     required String status,
   });
 
+  Future<Job> jobDetail({required String token, required int jobId});
+
   Future<List<FormSummary>> jobForms({
     required String token,
     required int jobId,
   });
 
-  Future<FormDetail> formDetail({
-    required String token,
-    required int formId,
-  });
+  Future<FormDetail> formDetail({required String token, required int formId});
 
   Future<FormDetail> saveForm({
     required String token,
@@ -63,10 +66,7 @@ abstract class MobileApiBase {
     required String imageBase64,
   });
 
-  Future<FormDetail> completeForm({
-    required String token,
-    required int formId,
-  });
+  Future<FormDetail> completeForm({required String token, required int formId});
 
   Future<List<MapEntry<int, String>>> lookup({
     required String token,
@@ -112,11 +112,7 @@ class MobileApi implements MobileApiBase {
     final data = await _send(
       'POST',
       '/auth/login',
-      body: {
-        'login': login,
-        'password': password,
-        'device_name': deviceName,
-      },
+      body: {'login': login, 'password': password, 'device_name': deviceName},
     );
     return Session.fromJson(baseUrl, data);
   }
@@ -133,12 +129,7 @@ class MobileApi implements MobileApiBase {
       'page_size': '$pageSize',
       if (status != null && status.isNotEmpty) 'status': status,
     };
-    final data = await _send(
-      'GET',
-      '/jobs',
-      token: token,
-      query: query,
-    );
+    final data = await _send('GET', '/jobs', token: token, query: query);
     return JobPage.fromJson(data);
   }
 
@@ -154,6 +145,12 @@ class MobileApi implements MobileApiBase {
       token: token,
       body: {'status': status},
     );
+    return Job.fromJson(data);
+  }
+
+  @override
+  Future<Job> jobDetail({required String token, required int jobId}) async {
+    final data = await _send('GET', '/jobs/$jobId', token: token);
     return Job.fromJson(data);
   }
 
@@ -215,11 +212,7 @@ class MobileApi implements MobileApiBase {
     required String token,
     required int formId,
   }) async {
-    final data = await _send(
-      'POST',
-      '/forms/$formId/complete',
-      token: token,
-    );
+    final data = await _send('POST', '/forms/$formId/complete', token: token);
     return FormDetail.fromJson(data);
   }
 
@@ -238,10 +231,8 @@ class MobileApi implements MobileApiBase {
     return (data['records'] as List? ?? const [])
         .whereType<Map>()
         .map(
-          (item) => MapEntry(
-            item['id'] as int? ?? 0,
-            item['name'] as String? ?? '',
-          ),
+          (item) =>
+              MapEntry(item['id'] as int? ?? 0, item['name'] as String? ?? ''),
         )
         .toList();
   }
@@ -268,7 +259,11 @@ class MobileApi implements MobileApiBase {
     try {
       response = method == 'GET'
           ? await _client.get(uri, headers: headers)
-          : await _client.post(uri, headers: headers, body: jsonEncode(body ?? {}));
+          : await _client.post(
+              uri,
+              headers: headers,
+              body: jsonEncode(body ?? {}),
+            );
     } on Exception {
       throw ApiException(
         'NETWORK',
@@ -297,7 +292,8 @@ class MobileApi implements MobileApiBase {
       return (payload['data'] as Map?)?.cast<String, dynamic>() ?? const {};
     }
 
-    final error = (payload['error'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final error =
+        (payload['error'] as Map?)?.cast<String, dynamic>() ?? const {};
     throw ApiException(
       error['code'] as String? ?? 'ERROR',
       error['message'] as String? ?? 'İstek başarısız oldu.',

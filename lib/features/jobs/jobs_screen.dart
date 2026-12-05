@@ -1,11 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/api/form_models.dart';
 import '../../core/api/models.dart';
 import '../../theme/theme_button.dart';
 import '../../theme/theme_controller.dart';
 import '../auth/auth_controller.dart';
-import '../forms/form_screen.dart';
+import 'job_detail_screen.dart';
 
 const _statusLabels = {
   'draft': 'Taslak',
@@ -30,6 +29,9 @@ class _JobsScreenState extends State<JobsScreen> {
   String? _error;
   bool _loading = true;
 
+  /// Jobs whose status change is still sitting in the outbox.
+  final Set<int> _queued = {};
+
   @override
   void initState() {
     super.initState();
@@ -41,6 +43,9 @@ class _JobsScreenState extends State<JobsScreen> {
       _loading = true;
       _error = null;
     });
+    // Anything tapped without signal goes out first, so the list that follows
+    // shows the server's truth rather than an optimistic local state.
+    await _flush(quiet: true);
     try {
       final page = await widget.auth.jobs();
       if (!mounted) return;
@@ -53,68 +58,59 @@ class _JobsScreenState extends State<JobsScreen> {
     }
   }
 
-  Future<void> _openForm(Job job) async {
+  Future<void> _flush({bool quiet = false}) async {
+    if (widget.auth.pendingCount == 0) return;
     try {
-      final forms = await widget.auth.jobForms(job.id);
+      final report = await widget.auth.flushOutbox();
       if (!mounted) return;
-      if (forms.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Bu işe bağlı form yok.')),
-        );
-        return;
+      if (report.rejected.isNotEmpty) {
+        _toast('Gönderilemedi: ${report.rejected.first}');
+      } else if (!quiet && report.synced > 0) {
+        _toast('${report.synced} kayıt gönderildi');
       }
-      final form = forms.length == 1
-          ? forms.first
-          : await _pickForm(forms);
-      if (form == null || !mounted) return;
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => FormScreen(auth: widget.auth, formId: form.id),
-        ),
-      );
-      if (mounted) _load();
+      if (report.synced > 0 || report.rejected.isNotEmpty) {
+        setState(_queued.clear);
+      }
     } on Exception catch (caught) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(caught.toString())));
+      if (mounted && !quiet) _toast(caught.toString());
     }
   }
 
-  Future<FormSummary?> _pickForm(List<FormSummary> forms) {
-    return showModalBottomSheet<FormSummary>(
-      context: context,
-      builder: (context) => ListView(
-        shrinkWrap: true,
-        children: [
-          for (final form in forms)
-            ListTile(
-              title: Text(form.reference),
-              subtitle: Text(
-                form.serviceType.isEmpty ? form.status : form.serviceType,
-              ),
-              onTap: () => Navigator.of(context).pop(form),
-            ),
-        ],
+  Future<void> _openJob(Job job) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            JobDetailScreen(auth: widget.auth, jobId: job.id, initial: job),
       ),
     );
+    if (mounted) _load();
   }
 
   Future<void> _setStatus(Job job, String status) async {
     try {
-      final updated = await widget.auth.updateStatus(job.id, status);
+      final result = await widget.auth.setJobStatus(job, status);
       if (!mounted) return;
       setState(() {
         _jobs = [
-          for (final item in _jobs) item.id == updated.id ? updated : item,
+          for (final item in _jobs)
+            item.id == result.job.id ? result.job : item,
         ];
+        if (result.queued) {
+          _queued.add(result.job.id);
+        } else {
+          _queued.remove(result.job.id);
+        }
       });
+      if (result.message != null) _toast(result.message!);
     } on Exception catch (caught) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(caught.toString())));
+      _toast(caught.toString());
     }
+  }
+
+  void _toast(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -125,6 +121,12 @@ class _JobsScreenState extends State<JobsScreen> {
       appBar: AppBar(
         title: const Text('İşlerim'),
         actions: [
+          if (widget.auth.pendingCount > 0)
+            TextButton.icon(
+              onPressed: () => _flush(),
+              icon: const Icon(Icons.cloud_upload_outlined, size: 18),
+              label: Text('${widget.auth.pendingCount}'),
+            ),
           if (widget.theme != null) ThemeButton(controller: widget.theme!),
           IconButton(
             tooltip: 'Çıkış',
@@ -150,7 +152,10 @@ class _JobsScreenState extends State<JobsScreen> {
       return ListView(
         padding: const EdgeInsets.all(24),
         children: [
-          Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          Text(
+            _error!,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
           const SizedBox(height: 16),
           OutlinedButton(onPressed: _load, child: const Text('Tekrar dene')),
         ],
@@ -173,9 +178,10 @@ class _JobsScreenState extends State<JobsScreen> {
       separatorBuilder: (_, _) => const SizedBox(height: 12),
       itemBuilder: (context, index) => _JobCard(
         job: _jobs[index],
+        queued: _queued.contains(_jobs[index].id),
         onStart: () => _setStatus(_jobs[index], 'progress'),
         onDone: () => _setStatus(_jobs[index], 'done'),
-        onOpen: () => _openForm(_jobs[index]),
+        onOpen: () => _openJob(_jobs[index]),
       ),
     );
   }
@@ -187,12 +193,16 @@ class _JobCard extends StatelessWidget {
     required this.onStart,
     required this.onDone,
     required this.onOpen,
+    this.queued = false,
   });
 
   final Job job;
   final VoidCallback onStart;
   final VoidCallback onDone;
   final VoidCallback onOpen;
+
+  /// Status change recorded on the phone, not yet on the server.
+  final bool queued;
 
   @override
   Widget build(BuildContext context) {
@@ -205,50 +215,58 @@ class _JobCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         child: Padding(
           padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    job.subject.isEmpty ? job.reference : job.subject,
-                    style: theme.textTheme.titleMedium,
-                  ),
-                ),
-                Chip(
-                  label: Text(_statusLabels[job.status] ?? job.status),
-                  visualDensity: VisualDensity.compact,
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            if (customer != null) ...[
-              Text(customer.name, style: theme.textTheme.bodyMedium),
-              if (customer.address.isNotEmpty)
-                Text(customer.address, style: theme.textTheme.bodySmall),
-              if (customer.phone.isNotEmpty)
-                Text(customer.phone, style: theme.textTheme.bodySmall),
-            ],
-            const SizedBox(height: 12),
-            if (!job.isClosed)
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
               Row(
                 children: [
-                  if (job.status != 'progress')
-                    OutlinedButton(
-                      onPressed: onStart,
-                      child: const Text('Başladım'),
+                  Expanded(
+                    child: Text(
+                      job.subject.isEmpty ? job.reference : job.subject,
+                      style: theme.textTheme.titleMedium,
                     ),
-                  if (job.status == 'progress') ...[
-                    FilledButton(
-                      onPressed: onDone,
-                      child: const Text('Bitirdim'),
-                    ),
-                  ],
+                  ),
+                  Chip(
+                    label: Text(_statusLabels[job.status] ?? job.status),
+                    visualDensity: VisualDensity.compact,
+                  ),
                 ],
               ),
-          ],
-        ),
+              const SizedBox(height: 8),
+              if (customer != null) ...[
+                Text(customer.name, style: theme.textTheme.bodyMedium),
+                if (customer.address.isNotEmpty)
+                  Text(customer.address, style: theme.textTheme.bodySmall),
+                if (customer.phone.isNotEmpty)
+                  Text(customer.phone, style: theme.textTheme.bodySmall),
+              ],
+              const SizedBox(height: 12),
+              if (queued)
+                Row(
+                  children: [
+                    const Icon(Icons.cloud_off_outlined, size: 16),
+                    const SizedBox(width: 6),
+                    Text('Gönderim bekliyor', style: theme.textTheme.bodySmall),
+                  ],
+                ),
+              if (!job.isClosed)
+                Row(
+                  children: [
+                    if (job.status != 'progress')
+                      OutlinedButton(
+                        onPressed: onStart,
+                        child: const Text('Başladım'),
+                      ),
+                    if (job.status == 'progress') ...[
+                      FilledButton(
+                        onPressed: onDone,
+                        child: const Text('Bitirdim'),
+                      ),
+                    ],
+                  ],
+                ),
+            ],
+          ),
         ),
       ),
     );

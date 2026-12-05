@@ -65,10 +65,7 @@ class Session {
   };
 
   factory Session.fromStored(Map<String, dynamic> json) {
-    return Session.fromJson(
-      json['base_url'] as String? ?? '',
-      json,
-    );
+    return Session.fromJson(json['base_url'] as String? ?? '', json);
   }
 }
 
@@ -99,8 +96,13 @@ class Job {
     required this.subject,
     required this.status,
     this.start,
+    this.end,
     this.customer,
     this.teamName,
+    this.description = '',
+    this.solution = '',
+    this.serviceType = '',
+    this.signed = false,
   });
 
   final int id;
@@ -108,8 +110,15 @@ class Job {
   final String subject;
   final String status;
   final DateTime? start;
+  final DateTime? end;
   final JobCustomer? customer;
   final String? teamName;
+
+  /// Only the detail endpoint sends these; the list leaves them empty.
+  final String description;
+  final String solution;
+  final String serviceType;
+  final bool signed;
 
   factory Job.fromJson(Map<String, dynamic> json) {
     final customer = json['customer'] as Map?;
@@ -120,10 +129,32 @@ class Job {
       subject: json['subject'] as String? ?? '',
       status: json['status'] as String? ?? 'draft',
       start: DateTime.tryParse(json['start'] as String? ?? '')?.toLocal(),
+      end: DateTime.tryParse(json['end'] as String? ?? '')?.toLocal(),
       customer: customer == null
           ? null
           : JobCustomer.fromJson(customer.cast<String, dynamic>()),
       teamName: team == null ? null : team['name'] as String?,
+      description: json['description'] as String? ?? '',
+      solution: json['solution'] as String? ?? '',
+      serviceType: json['type'] as String? ?? '',
+      signed: json['signed'] as bool? ?? false,
+    );
+  }
+
+  Job copyWith({String? status}) {
+    return Job(
+      id: id,
+      reference: reference,
+      subject: subject,
+      status: status ?? this.status,
+      start: start,
+      end: end,
+      customer: customer,
+      teamName: teamName,
+      description: description,
+      solution: solution,
+      serviceType: serviceType,
+      signed: signed,
     );
   }
 
@@ -131,7 +162,11 @@ class Job {
 }
 
 class JobPage {
-  const JobPage({required this.jobs, required this.total, required this.hasMore});
+  const JobPage({
+    required this.jobs,
+    required this.total,
+    required this.hasMore,
+  });
 
   final List<Job> jobs;
   final int total;

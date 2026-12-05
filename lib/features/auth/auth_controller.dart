@@ -3,26 +3,55 @@ import 'package:flutter/foundation.dart';
 import '../../core/api/form_models.dart';
 import '../../core/api/mobile_api.dart';
 import '../../core/api/models.dart';
+import '../../core/offline/outbox.dart';
 import 'session_store.dart';
+
+/// What came back from a status change: the best known job plus whether it is
+/// still waiting for the network.
+class StatusResult {
+  const StatusResult({required this.job, this.queued = false, this.message});
+
+  final Job job;
+  final bool queued;
+  final String? message;
+}
+
+/// What came back from a form save. A queued save has no server form: the
+/// values are in the outbox and the screen keeps showing what the worker typed.
+class FormSaveResult {
+  const FormSaveResult({this.form, this.queued = false});
+
+  final FormDetail? form;
+  final bool queued;
+}
 
 /// Owns the signed-in session: restore on start, sign in, sign out.
 class AuthController extends ChangeNotifier {
-  AuthController({required this.apiFactory, required this.store});
+  AuthController({
+    required this.apiFactory,
+    required this.store,
+    Outbox? outbox,
+  }) : outbox = outbox ?? Outbox(MemoryOutboxStore());
 
   final MobileApiBase Function(String baseUrl) apiFactory;
   final SessionStore store;
+  final Outbox outbox;
 
   Session? _session;
   MobileApiBase? _api;
   String? _error;
   bool _busy = false;
   bool _restoring = true;
+  int _pending = 0;
 
   Session? get session => _session;
   String? get error => _error;
   bool get busy => _busy;
   bool get restoring => _restoring;
   bool get isSignedIn => _session != null;
+
+  /// Writes still waiting for the network.
+  int get pendingCount => _pending;
 
   /// Last server the user signed in to, so the field does not start empty.
   String get lastServer => _session?.baseUrl ?? '';
@@ -31,6 +60,7 @@ class AuthController extends ChangeNotifier {
     _session = await store.read();
     if (_session != null) {
       _api = apiFactory(_session!.baseUrl);
+      _pending = await outbox.count();
     }
     _restoring = false;
     notifyListeners();
@@ -57,6 +87,7 @@ class AuthController extends ChangeNotifier {
       _api = api;
       _session = session;
       await store.write(session);
+      _pending = await outbox.count();
       return true;
     } on ApiException catch (caught) {
       _error = caught.message;
@@ -78,12 +109,13 @@ class AuthController extends ChangeNotifier {
   MobileApiBase? get api => _api;
 
   Future<JobPage> jobs({String? status}) async {
-    final session = _session;
-    final api = _api;
-    if (session == null || api == null) {
-      throw ApiException('NO_SESSION', 'Oturum yok.');
-    }
+    final (session, api) = _bound();
     return api.jobs(token: session.accessToken, status: status);
+  }
+
+  Future<Job> jobDetail(int jobId) async {
+    final (session, api) = _bound();
+    return api.jobDetail(token: session.accessToken, jobId: jobId);
   }
 
   Future<List<FormSummary>> jobForms(int jobId) async {
@@ -96,18 +128,30 @@ class AuthController extends ChangeNotifier {
     return api.formDetail(token: session.accessToken, formId: formId);
   }
 
-  Future<FormDetail> saveForm(
+  /// Saves the form, or parks it in the outbox when the phone has no signal.
+  Future<FormSaveResult> saveForm(
     int formId,
     Map<String, dynamic> values,
     List<Map<String, dynamic>>? lines,
   ) async {
     final (session, api) = _bound();
-    return api.saveForm(
-      token: session.accessToken,
-      formId: formId,
-      values: values,
-      lines: lines,
-    );
+    try {
+      final form = await api.saveForm(
+        token: session.accessToken,
+        formId: formId,
+        values: values,
+        lines: lines,
+      );
+      return FormSaveResult(form: form);
+    } on ApiException catch (caught) {
+      if (!caught.isOffline) rethrow;
+      await outbox.add(OutboxKind.formSave, formId, {
+        'values': values,
+        'lines': ?lines,
+      });
+      await _refreshPending();
+      return const FormSaveResult(queued: true);
+    }
   }
 
   Future<void> signForm({
@@ -136,6 +180,46 @@ class AuthController extends ChangeNotifier {
     return api.lookup(token: session.accessToken, model: model, query: query);
   }
 
+  /// Changes the job status; without a signal the change is queued and the
+  /// card is updated locally so the worker sees his tap registered.
+  Future<StatusResult> setJobStatus(Job job, String status) async {
+    final (session, api) = _bound();
+    try {
+      final updated = await api.updateJobStatus(
+        token: session.accessToken,
+        jobId: job.id,
+        status: status,
+      );
+      return StatusResult(job: updated);
+    } on ApiException catch (caught) {
+      if (!caught.isOffline) rethrow;
+      await outbox.add(OutboxKind.jobStatus, job.id, {
+        'status': status,
+        'reference': job.reference,
+      });
+      await _refreshPending();
+      return StatusResult(
+        job: job.copyWith(status: status),
+        queued: true,
+        message: 'Bağlantı yok. İşaretlendi, bağlantı gelince gönderilecek.',
+      );
+    }
+  }
+
+  /// Sends everything waiting in the outbox. Safe to call on every screen open,
+  /// app resume and pull to refresh.
+  Future<OutboxReport> flushOutbox() async {
+    final session = _session;
+    final api = _api;
+    if (session == null || api == null || _pending == 0) {
+      return OutboxReport(pending: _pending);
+    }
+    final report = await outbox.flush(api, session.accessToken);
+    _pending = report.pending;
+    notifyListeners();
+    return report;
+  }
+
   (Session, MobileApiBase) _bound() {
     final session = _session;
     final api = _api;
@@ -145,16 +229,8 @@ class AuthController extends ChangeNotifier {
     return (session, api);
   }
 
-  Future<Job> updateStatus(int jobId, String status) async {
-    final session = _session;
-    final api = _api;
-    if (session == null || api == null) {
-      throw ApiException('NO_SESSION', 'Oturum yok.');
-    }
-    return api.updateJobStatus(
-      token: session.accessToken,
-      jobId: jobId,
-      status: status,
-    );
+  Future<void> _refreshPending() async {
+    _pending = await outbox.count();
+    notifyListeners();
   }
 }
