@@ -177,7 +177,8 @@ void main() {
     final api = FakeApi()..enforceWriteDate = true;
     await openForm(tester, api);
 
-    final state = tester.state<FormScreen>(find.byType(FormScreen)) as dynamic;
+    final state =
+        tester.state<State<FormScreen>>(find.byType(FormScreen)) as dynamic;
     final accepted = await state.submitSignature(
       'staff',
       'Ali',
@@ -204,7 +205,8 @@ void main() {
       );
     await openForm(tester, api);
 
-    final state = tester.state<FormScreen>(find.byType(FormScreen)) as dynamic;
+    final state =
+        tester.state<State<FormScreen>>(find.byType(FormScreen)) as dynamic;
     final accepted = await state.submitSignature(
       'staff',
       'Ali',
