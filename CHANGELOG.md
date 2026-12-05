@@ -42,6 +42,13 @@
   başlar; açık oturuma dokunmaz). Bozuk kayıtlar artık açılışta çökme değil
   sessizce silinip `null` döner: `LoginProfileStore.read()` ve
   `SessionStore.read()` tip kontrolleriyle `on Object` yakalar.
+- **Form girişi:** `end_date` (bitiş tarihi) `_hidden` listesinden çıkarıldı;
+  sunucu `readonly` göndermediği sürece eleman artık bitiş tarihini görüp
+  seçebiliyor ve kaydedebiliyor (önceden alan tamamen gizliydi, girilemezdi).
+  İmza sayfasında "Personel" sekmesine geçince elemanın adı otomatik doluyor.
+  İmza akışı, şike#16'nın yorumuna göre **önce kaydet → sonra imzala**
+  sırasında: `_save` sonucu kontrol edilir, başarısızsa imza alınmaz (aksi
+  halde imzanın bump'lediği `write_date` ile eski damga 409 üretiyordu).
 
 ## 1.0.0+1
 

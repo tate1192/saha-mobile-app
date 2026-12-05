@@ -186,6 +186,35 @@ class FakeApi implements MobileApiBase {
     lastClientRequestId = clientRequestId;
     lastExpectedWriteDate = expectedWriteDate;
     savedValues = values;
+    callLog.add('save');
+    if (enforceWriteDate) {
+      final current = _serverWriteDate ?? form.writeDate;
+      if (expectedWriteDate != null && expectedWriteDate != current) {
+        throw ApiException(
+          'CONFLICT',
+          'Form siz okurken ofiste değişti.',
+          status: 409,
+          details: {
+            'write_date': current,
+            'current': {
+              'id': form.id,
+              'reference': form.reference,
+              'status': form.status,
+              'service_type': form.serviceType,
+              'signed': form.signed,
+              'customer_signed': form.customerSigned,
+              'staff_signed': form.staffSigned,
+              'fields': const <Map<String, dynamic>>[],
+              'values': form.values,
+              'write_date': current,
+            },
+          },
+        );
+      }
+      _serverWriteDate = _bump(current);
+      saveReturnedWriteDate = _serverWriteDate;
+      return form.copyWith(writeDate: _serverWriteDate);
+    }
     return form;
   }
 
@@ -203,6 +232,22 @@ class FakeApi implements MobileApiBase {
     lastClientRequestId = clientRequestId;
     lastExpectedWriteDate = expectedWriteDate;
     signedKinds.add(kind);
+    callLog.add('sign');
+    lastSignWriteDate = expectedWriteDate;
+    if (enforceWriteDate) {
+      final current = _serverWriteDate ?? form.writeDate;
+      if (expectedWriteDate != null && expectedWriteDate != current) {
+        throw ApiException(
+          'CONFLICT',
+          'İmzalarken ofis de değiştirmiş.',
+          status: 409,
+          details: const {'write_date': '2026-12-05 09:30:00'},
+        );
+      }
+      // The signature writes the image onto the record: the server's
+      // write_date moves, exactly the bump the reviewer measured.
+      _serverWriteDate = _bump(current);
+    }
   }
 
   @override
@@ -225,7 +270,9 @@ class FakeApi implements MobileApiBase {
     String query = '',
   }) async => const [MapEntry(1, 'Urun A')];
 
-  static const form = FormDetail(
+  /// Mutable so a test can add a field (e.g. an editable end_date) without
+  /// duplicating the whole schema; every default keeps the shipped shape.
+  static FormDetail form = const FormDetail(
     id: 9,
     reference: 'FOF-9',
     status: 'new',
@@ -248,6 +295,28 @@ class FakeApi implements MobileApiBase {
 
   Map<String, dynamic>? savedValues;
   final List<String> signedKinds = [];
+
+  /// Write order seen by the "server" (`save`, `sign`, ...).
+  final List<String> callLog = [];
+
+  /// The stamp the signature went out with (the reviewer's regression spot).
+  String? lastSignWriteDate;
+
+  /// The `write_date` the last saveForm response returned to the client.
+  String? saveReturnedWriteDate;
+
+  /// When true the fake acts like the real conflict guard: every write bumps
+  /// the server `write_date`, and a save carrying an older stamp gets a 409.
+  /// The signature endpoint writes too (`forms.py` puts the image on the
+  /// record), so a sign-then-save flow deterministically trips it.
+  bool enforceWriteDate = false;
+  String? _serverWriteDate;
+
+  String _bump(String? from) => switch (from) {
+    '2026-12-05 09:00:00' => '2026-12-05 09:15:00',
+    '2026-12-05 09:15:00' => '2026-12-05 09:30:00',
+    _ => '2026-12-05 09:45:00',
+  };
 }
 
 class MemoryStore implements SessionStore {

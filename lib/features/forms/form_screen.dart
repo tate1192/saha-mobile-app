@@ -20,6 +20,9 @@ class FormScreen extends StatefulWidget {
 }
 
 class _FormScreenState extends State<FormScreen> {
+  /// System fields the worker never edits. `end_date` stays out of this list:
+  /// the field is the form's "Bitiş tarihi" and the worker fills it when the
+  /// job ends; the server still wins via the `readonly` flag when it wants to.
   static const _hidden = {
     'name',
     'status',
@@ -30,7 +33,6 @@ class _FormScreenState extends State<FormScreen> {
     'staff_signed_by',
     'signed_on',
     'start_date',
-    'end_date',
   };
 
   FormDetail? _form;
@@ -338,34 +340,62 @@ class _FormScreenState extends State<FormScreen> {
           bottom: MediaQuery.of(context).viewInsets.bottom,
         ),
         child: _SignatureSheet(
+          staffName: widget.auth.session?.user.name ?? '',
           onSigned: (kind, name, image) async {
-            try {
-              final sent = await widget.auth.signForm(
-                formId: form.id,
-                kind: kind,
-                name: name,
-                imageBase64: base64Encode(image),
-                expectedWriteDate: form.writeDate,
-              );
-              if (!context.mounted) return;
-              Navigator.of(context).pop();
-              if (sent) {
-                await _load();
-              } else {
-                _toast(
-                  'Bağlantı yok. İmza cihazda saklandı, bağlantı gelince gönderilecek.',
-                );
-              }
-            } on Exception catch (caught) {
-              if (!context.mounted) return;
-              // Do not let a failed signature escape as an unhandled async
-              // error: keep the sheet open and tell the worker what happened.
-              _toast(caught.toString());
-            }
+            final accepted = await submitSignature(kind, name, image);
+            // Close the sheet only when the signature actually landed (live
+            // or queued); on a save/sign failure it stays open for a retry.
+            if (accepted && context.mounted) Navigator.of(context).pop();
           },
         ),
       ),
     );
+  }
+
+  /// Issue #16 review (blocker): the `/signature` endpoint writes the form on
+  /// the server, so it bumps `write_date`. Saving *after* signing therefore
+  /// always sent a stamp older than the one that write created → a
+  /// deterministic 409 that wiped the worker's solution. The fix is the same
+  /// rule `_complete` uses: **save first, then sign**, and never sign over a
+  /// failed save. Returns true when the signature was sent or queued.
+  Future<bool> submitSignature(
+    String kind,
+    String name,
+    Uint8List image,
+  ) async {
+    final form = _form;
+    if (form == null) return false;
+
+    // Save first. A real error sets _error; an offline save only queues
+    // (_error stays null) and the signature queues behind it in the same order.
+    await _save(quiet: true);
+    if (!mounted || _error != null) {
+      _toast('Form kaydedilemedi, imza alınmadı.');
+      return false;
+    }
+
+    try {
+      // Use the write_date the save response returned, not the one loaded
+      // before signing, so the server's conflict check passes.
+      final sent = await widget.auth.signForm(
+        formId: form.id,
+        kind: kind,
+        name: name,
+        imageBase64: base64Encode(image),
+        expectedWriteDate: _form?.writeDate,
+      );
+      if (sent) {
+        await _load();
+        return true;
+      }
+      _toast(
+        'Bağlantı yok. İmza cihazda saklandı, bağlantı gelince gönderilecek.',
+      );
+      return true; // queued: the pad's work is safe, close the sheet
+    } on Exception catch (caught) {
+      if (mounted) _toast(caught.toString());
+      return false;
+    }
   }
 
   @override
@@ -973,10 +1003,14 @@ class _ValueChoice extends StatelessWidget {
 }
 
 class _SignatureSheet extends StatefulWidget {
-  const _SignatureSheet({required this.onSigned});
+  const _SignatureSheet({required this.onSigned, this.staffName = ''});
 
   final Future<void> Function(String kind, String name, Uint8List image)
   onSigned;
+
+  /// The signed-in worker's name, offered when he switches the pad to
+  /// "Personel": nobody types their own name on a hot route.
+  final String staffName;
 
   @override
   State<_SignatureSheet> createState() => _SignatureSheetState();
@@ -1012,8 +1046,14 @@ class _SignatureSheetState extends State<_SignatureSheet> {
                 ButtonSegment(value: 'staff', label: Text('Personel')),
               ],
               selected: {_kind},
-              onSelectionChanged: (value) =>
-                  setState(() => _kind = value.first),
+              onSelectionChanged: (value) => setState(() {
+                _kind = value.first;
+                // Switching to the worker's own signature fills his name when
+                // the box is still empty; the customer tab stays blank.
+                if (_kind == 'staff' && _name.text.trim().isEmpty) {
+                  _name.text = widget.staffName;
+                }
+              }),
             ),
             const SizedBox(height: 12),
             TextField(
