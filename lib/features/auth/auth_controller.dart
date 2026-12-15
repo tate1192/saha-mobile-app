@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../../core/api/form_models.dart';
 import '../../core/api/mobile_api.dart';
 import '../../core/api/models.dart';
 import '../../core/offline/outbox.dart';
+import '../../core/push/push_registration.dart';
+import '../../core/version.dart';
 import 'session_store.dart';
 
 /// What came back from a status change: the best known job plus whether it is
@@ -32,7 +36,13 @@ class AuthController extends ChangeNotifier {
     required this.store,
     this.profiles,
     Outbox? outbox,
-  }) : outbox = outbox ?? Outbox(MemoryOutboxStore());
+    this.push,
+  }) : outbox = outbox ?? Outbox(MemoryOutboxStore()) {
+    // A target that arrives while signed in (first registration or a rotated
+    // FID) goes to Odoo right away; while signed out there is nobody to
+    // attach it to, and the next sign-in uploads the current one.
+    push?.targetChanges.listen((_) => _registerPush());
+  }
 
   final MobileApiBase Function(String baseUrl, String database) apiFactory;
   final SessionStore store;
@@ -41,6 +51,10 @@ class AuthController extends ChangeNotifier {
   /// about the session.
   final LoginProfileStore? profiles;
   final Outbox outbox;
+
+  /// Where this phone can be reached for push; null when push is unavailable
+  /// (tests, or a build without Firebase configuration).
+  final PushRegistration? push;
 
   Session? _session;
   LoginProfile? _profile;
@@ -115,6 +129,7 @@ class AuthController extends ChangeNotifier {
     if (_session != null) {
       _api = apiFactory(_session!.baseUrl, _session!.database);
       _pending = await outbox.count(userId: _session!.user.id);
+      unawaited(_registerPush());
     }
     _restoring = false;
     notifyListeners();
@@ -155,6 +170,7 @@ class AuthController extends ChangeNotifier {
       );
       await profiles?.write(_profile!);
       _pending = await outbox.count(userId: session.user.id);
+      unawaited(_registerPush());
       return true;
     } on ApiException catch (caught) {
       _error = caught.message;
@@ -169,6 +185,7 @@ class AuthController extends ChangeNotifier {
   Future<void> signOut() async {
     final session = _session;
     final api = _api;
+    final target = push?.target;
     _session = null;
     _api = null;
     _pending = 0;
@@ -180,6 +197,17 @@ class AuthController extends ChangeNotifier {
     // even when there is no signal. The outbox keeps the worker's writes
     // user-scoped, so they wait for that worker instead of leaking to the next.
     if (session == null || api == null) return;
+    if (target != null && target.isNotEmpty) {
+      try {
+        await api.unregisterPushDevice(
+          token: session.accessToken,
+          target: target,
+        );
+      } on ApiException {
+        // Expired access token leaves the row behind; the next sign-in on
+        // this phone moves it to the new user anyway.
+      }
+    }
     try {
       await api.logout(
         token: session.accessToken,
@@ -187,6 +215,29 @@ class AuthController extends ChangeNotifier {
       );
     } on ApiException {
       // Nothing else to do; the token expires on its own.
+    }
+  }
+
+  /// Tells the server where to reach this phone (FID). Best effort: a failure
+  /// retries on the next FID registration or app start, and must never block
+  /// sign-in or the job list.
+  Future<void> _registerPush() async {
+    final registration = push;
+    final target = registration?.target;
+    if (registration == null || target == null || _session == null) return;
+    try {
+      await _call(
+        (session, api) => api.registerPushDevice(
+          token: session.accessToken,
+          target: target,
+          targetType: 'fid',
+          platform: registration.platform,
+          deviceName: '',
+          appVersion: appVersion,
+        ),
+      );
+    } on ApiException {
+      // See the doc comment above: nothing to show the worker.
     }
   }
 

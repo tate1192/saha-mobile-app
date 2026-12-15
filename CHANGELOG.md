@@ -2,6 +2,14 @@
 
 ## Geliştirme (1.0.0+1 sonrası)
 
+- **Push bildirimleri (FCM HTTP v1, FID):** Firebase projesi `odoo-saha`
+  (`com.softteknik.saha`, `android/app/google-services.json`); izin ilk
+  açılışta istenir, kurulum Firebase Installation ID'siyle `/device/push`'a
+  kaydedilir (girişte/FID değişince; çıkışta `unregister`). Ön planda
+  `saha_jobs` kanalına yerel bildirim (`flutter_local_notifications`), bildirime
+  dokununca ilgili iş detayı açılır (oturum yoksa girişten sonra). Service
+  account anahtarı yalnız Odoo tarafında (`field_operation_mobile`
+  `19.0.1.3.0`).
 - **Android:** release APK için ana manifeste `INTERNET` izni; CI artık küçük
   arm64 release paketi üretiyor ve `--dart-define=APP_VERSION` ile sürüm
   numarasını uygulamaya geçiriyor. Giriş ekranında kurulu sürüm görünüyor.

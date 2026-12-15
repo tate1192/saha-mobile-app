@@ -3,10 +3,18 @@
          A release APK keeps the main manifest alone, so without this permission the
          shipped app cannot reach the Odoo /api/mobile/v1 endpoints at all. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Android 13+: the system dialog is requested by FCM
+         (requestPermission) right after the first frame. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
         android:label="Saha"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
+        <!-- Register the installation with FCM under its Firebase Installation
+             ID (FID): current FCM API, the server sends `fid` to it. -->
+        <meta-data
+            android:name="firebase_messaging_installation_id_enabled"
+            android:value="true" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

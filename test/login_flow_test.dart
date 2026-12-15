@@ -68,6 +68,32 @@ class FakeApi implements MobileApiBase {
     logoutCalls += 1;
   }
 
+  /// Push registrations the app sent: target, type and platform per call.
+  final List<String> pushRegistrations = [];
+  final List<String> pushUnregistrations = [];
+  ApiException? pushFailure;
+
+  @override
+  Future<void> registerPushDevice({
+    required String token,
+    required String target,
+    required String targetType,
+    required String platform,
+    required String deviceName,
+    required String appVersion,
+  }) async {
+    if (pushFailure != null) throw pushFailure!;
+    pushRegistrations.add('$target|$targetType|$platform');
+  }
+
+  @override
+  Future<void> unregisterPushDevice({
+    required String token,
+    required String target,
+  }) async {
+    pushUnregistrations.add(target);
+  }
+
   @override
   Future<Session> login({
     required String login,

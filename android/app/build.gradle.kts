@@ -2,16 +2,23 @@ plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+    // Applies the Firebase configuration from google-services.json to the build.
+    id("com.google.gms.google-services")
 }
 
 android {
     namespace = "com.softteknik.saha"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications compiles against Android SDK 37 (Flutter
+    // 3.50's default is 36); compileSdk is backward compatible, targetSdk
+    // stays on Flutter's default.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // Required by flutter_local_notifications (java.time on old Android).
+        isCoreLibraryDesugaringEnabled = true
     }
 
     defaultConfig {
@@ -65,6 +72,10 @@ kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
 
 flutter {
