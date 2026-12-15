@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "58336645620",
+    "project_id": "odoo-saha",
+    "storage_bucket": "odoo-saha.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:58336645620:android:2c159282bbfd80ed2ee9a1",
+        "android_client_info": {
+          "package_name": "com.softteknik.saha"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDqyAmBHayXw5dg_zpUWB1SWdCOd-UGLT0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

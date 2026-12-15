@@ -120,6 +120,24 @@ abstract class MobileApiBase {
     required String model,
     String query,
   });
+
+  /// Reports this installation's push target (Firebase Installation ID) so
+  /// Odoo knows which phone to notify for the signed-in worker.
+  Future<void> registerPushDevice({
+    required String token,
+    required String target,
+    required String targetType,
+    required String platform,
+    required String deviceName,
+    required String appVersion,
+  });
+
+  /// Forgets the target on sign-out: the next worker signing in on this phone
+  /// must not receive the previous one's notifications.
+  Future<void> unregisterPushDevice({
+    required String token,
+    required String target,
+  });
 }
 
 class MobileApi implements MobileApiBase {
@@ -381,6 +399,42 @@ class MobileApi implements MobileApiBase {
     final body = <String, dynamic>{'values': values};
     if (lines != null) body['lines'] = lines;
     return body;
+  }
+
+  @override
+  Future<void> registerPushDevice({
+    required String token,
+    required String target,
+    required String targetType,
+    required String platform,
+    required String deviceName,
+    required String appVersion,
+  }) async {
+    await _send(
+      'POST',
+      '/device/push',
+      token: token,
+      body: {
+        'target': target,
+        'target_type': targetType,
+        'platform': platform,
+        if (deviceName.isNotEmpty) 'device_name': deviceName,
+        if (appVersion.isNotEmpty) 'app_version': appVersion,
+      },
+    );
+  }
+
+  @override
+  Future<void> unregisterPushDevice({
+    required String token,
+    required String target,
+  }) async {
+    await _send(
+      'POST',
+      '/device/push/unregister',
+      token: token,
+      body: {'target': target},
+    );
   }
 
   Future<Map<String, dynamic>> _send(

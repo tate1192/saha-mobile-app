@@ -33,6 +33,7 @@ iş listesi/detayı, durum geçişleri, şema güdümlü form doldurma, imza ve
 | Açık/koyu/sistem teması, kalıcı seçim | `shared_preferences` |
 | Girişte kurulu sürüm numarası, iOS'ta düz HTTP sunucu desteği | `lib/core/version.dart`, `Info.plist` |
 | İş/form sürümü (`write_date`) ile çakışma koruması | `X-Expected-Write-Date` |
+| Push bildirimleri (iş atama/iptal; dokununca iş detayı açılır; çıkışta kayıt silinir) | `POST /device/push`, `POST /device/push/unregister` |
 
 ### Çevrimdışı davranış
 
@@ -59,6 +60,28 @@ kullanıcının yazmaları gönderilmez.
 > Backend tarafındaki idempotency (`X-Client-Request-Id`) ve 409 desteği
 > `tate1192/saha#112`'de.
 
+### Push bildirimleri
+
+Firebase Cloud Messaging (HTTP v1) ile çalışır; Firebase projesi `odoo-saha`,
+Android paketi `com.softteknik.saha` (`android/app/google-services.json` —
+herkese açık istemci yapılandırması, repoya girer). Service account anahtarı
+uygulamada değil, yalnızca Odoo'daki `field_operation.push.service_account`
+parametresindedir.
+
+- İlk açılışta bildirim izni istenir; izin verilince FCM bu kurulumu **Firebase
+  Installation ID (FID)** ile kaydeder (`firebase_messaging` ≥ 17, manifestte
+  `firebase_messaging_installation_id_enabled=true`).
+- Girişten sonra ve FID her değiştiğinde FID `/device/push`'a yüklenir
+  (`target_type: "fid"`, `platform`, `app_version`); çıkışta
+  `/device/push/unregister` ile silinir.
+- Uygulama öndeyken FCM kendi bildirimini göstermez; `saha_jobs` kanalına
+  yerel bildirim basılır (`flutter_local_notifications`).
+- Bildirime dokunmak (önde/arka planda/soğuk açılış) ilgili işin detayını
+  açar; oturum yoksa girişten sonra açılır.
+- iOS: `Info.plist` hazır; Firebase'de iOS uygulaması + `GoogleService-Info.plist`
+  + APNs anahtarı eklenince çalışır (o zamana kadar `PushService.start()`
+  yapılandırma yoksa sessizce devre dışı kalır).
+
 ## Mimari
 
 ```
@@ -70,13 +93,16 @@ lib/
       models.dart           # Session, Job, JobPage
       form_models.dart      # form şeması / değerleri
     offline/outbox.dart     # kuyruk, yeniden gönderim, kalıcı/red ayrımı
+    push/
+      push_registration.dart # PushRegistration arayüzü (Firebase'siz sözleşme)
+      push_service.dart     # FCM: izin, FID kaydı, ön plan bildirimi, dokunma
   features/
     auth/                   # AuthController, LoginScreen, SecureSessionStore,
                             # SecureLoginProfileStore (hatırlanan giriş bilgileri)
     jobs/                   # JobsScreen, JobDetailScreen
     forms/                  # FormScreen, SignaturePad
   theme/                    # AppColors, AppTheme, ThemeController, ThemeButton
-test/                       # 24 test (API, akış, ekran, tema, outbox)
+test/                       # birim/widget testleri (API, akış, ekran, tema, outbox, push)
 ```
 
 `MobileApiBase` arayüzü sayesinde ağ katmanı testlerde `MockClient` / `FakeApi`
@@ -131,3 +157,4 @@ kullandığı için alan bazlı istisna tanımlanamıyor. TLS destekleyen sunucu
 - Çevrimdışı kuyruk için çakışma çözüm ekranı (409'da iki sürümü gösterip
   kullanıcıya seçtirme); şu an offline replay'de son yazma kazanır
 - Release AAB ve iOS derlemesinin CI'a eklenmesi
+- iOS push: Firebase'de iOS uygulaması + `GoogleService-Info.plist` + APNs anahtarı
