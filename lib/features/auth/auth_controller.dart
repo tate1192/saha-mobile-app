@@ -232,7 +232,7 @@ class AuthController extends ChangeNotifier {
           target: target,
           targetType: 'fid',
           platform: registration.platform,
-          deviceName: '',
+          deviceName: registration.deviceName,
           appVersion: appVersion,
         ),
       );

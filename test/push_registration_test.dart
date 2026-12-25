@@ -10,13 +10,20 @@ import 'package:saha_mobile_app/features/auth/session_store.dart';
 
 /// The fake phone: one FID that FCM may emit at any moment.
 class FakePush implements PushRegistration {
-  FakePush({this.platform = 'android', this.target});
+  FakePush({
+    this.platform = 'android',
+    this.target,
+    this.deviceName = 'Pixel 8',
+  });
 
   @override
   String? target;
 
   @override
   final String platform;
+
+  @override
+  final String deviceName;
 
   final StreamController<String> _targets =
       StreamController<String>.broadcast();
@@ -84,7 +91,7 @@ class _Api implements MobileApiBase {
     required String appVersion,
   }) async {
     if (pushFailure != null) throw pushFailure!;
-    registered.add('$target|$targetType|$platform');
+    registered.add('$target|$targetType|$platform|$deviceName');
   }
 
   @override
@@ -119,7 +126,7 @@ void main() {
       await pumpEventQueue();
 
       expect(ok, isTrue);
-      expect(api.registered, ['fid-abc|fid|android']);
+      expect(api.registered, ['fid-abc|fid|android|Pixel 8']);
     });
 
     test('a FID that arrives after sign-in is uploaded too', () async {
@@ -138,7 +145,7 @@ void main() {
       push.emit('fid-late');
       await pumpEventQueue();
 
-      expect(api.registered, ['fid-late|fid|android']);
+      expect(api.registered, ['fid-late|fid|android|Pixel 8']);
     });
 
     test('a rotated FID replaces the registered target', () async {
@@ -156,7 +163,10 @@ void main() {
       push.emit('fid-new');
       await pumpEventQueue();
 
-      expect(api.registered, ['fid-old|fid|android', 'fid-new|fid|android']);
+      expect(api.registered, [
+        'fid-old|fid|android|Pixel 8',
+        'fid-new|fid|android|Pixel 8',
+      ]);
     });
 
     test('restoring a stored session uploads the FID', () async {
@@ -178,7 +188,7 @@ void main() {
       await auth.restore();
       await pumpEventQueue();
 
-      expect(api.registered, ['fid-restored|fid|android']);
+      expect(api.registered, ['fid-restored|fid|android|Pixel 8']);
     });
 
     test('a failed upload does not fail the sign-in', () async {

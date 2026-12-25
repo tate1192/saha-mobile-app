@@ -1,7 +1,7 @@
 # Saha Mobile App (Flutter)
 
 Softteknik saha operasyon uygulamasının Flutter istemcisi. Odoo 19 tarafındaki
-`field_operation_mobile` modülünün `/api/mobile/v1` uçlarıyla konuşur: giriş,
+`field_operation_mobile_api` modülünün `/api/mobile/v1` uçlarıyla konuşur: giriş,
 iş listesi/detayı, durum geçişleri, şema güdümlü form doldurma, imza ve
 çevrimdışı kuyruk.
 
@@ -70,12 +70,16 @@ parametresindedir.
 
 - İlk açılışta bildirim izni istenir; izin verilince FCM bu kurulumu **Firebase
   Installation ID (FID)** ile kaydeder (`firebase_messaging` ≥ 17, manifestte
-  `firebase_messaging_installation_id_enabled=true`).
+  `firebase_messaging_installation_id_enabled=true`). Eleman izni önce
+  reddedip sonra sistem ayarlarından verirse uygulama öne gelince kayıt
+  kendiliğinden tamamlanır (yeniden başlatma gerekmez).
+- Arka plan mesaj işleyicisi `main()` içinde `runApp`'ten önce kaydedilir.
 - Girişten sonra ve FID her değiştiğinde FID `/device/push`'a yüklenir
-  (`target_type: "fid"`, `platform`, `app_version`); çıkışta
-  `/device/push/unregister` ile silinir.
+  (`target_type: "fid"`, `platform`, `app_version`, `device_name` = telefon
+  modeli/cihaz adı); çıkışta `/device/push/unregister` ile silinir.
 - Uygulama öndeyken FCM kendi bildirimini göstermez; `saha_jobs` kanalına
-  yerel bildirim basılır (`flutter_local_notifications`).
+  yerel bildirim basılır (`flutter_local_notifications`, küçük ikon
+  `res/drawable/ic_stat_saha.xml` beyaz silueti).
 - Bildirime dokunmak (önde/arka planda/soğuk açılış) ilgili işin detayını
   açar; oturum yoksa girişten sonra açılır.
 - iOS: `Info.plist` hazır; Firebase'de iOS uygulaması + `GoogleService-Info.plist`
@@ -111,7 +115,7 @@ state yönetim paketi yok.
 
 ## Backend
 
-- Repo: `tate1192/saha` · Modül: `field_operation_mobile`
+- Repo: `tate1192/saha` · Modül: `field_operation_mobile_api`
 - **Modül `19.0` dalında; `main` dalında yok.** Dağıtımda doğru dala bakın.
 - Uçlar, `{"ok": true, "data": ...}` zarfı ve
   `{"ok": false, "error": {"code", "message"}}` hata gövdesi istemciyle ortaktır.

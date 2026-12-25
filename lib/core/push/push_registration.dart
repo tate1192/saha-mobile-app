@@ -13,4 +13,9 @@ abstract class PushRegistration {
 
   /// `android` or `ios`: what the API stores on the device row.
   String get platform;
+
+  /// Human label of the phone ("Samsung SM-A525F", "Recep'in iPhone'u") sent
+  /// as `device_name` so the office can tell which phone a row belongs to.
+  /// Empty until known or when the platform cannot say.
+  String get deviceName;
 }

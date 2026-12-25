@@ -2,14 +2,23 @@
 
 ## Geliştirme (1.0.0+1 sonrası)
 
+- **Push sağlamlaştırma:** bildirim izni reddedilip sonra sistem ayarlarından
+  verilirse `PushService.start()` artık erken dönmüyor; dinleyiciler izin
+  kapısından önce bağlanıyor ve uygulama öne her gelişinde izin yeniden
+  kontrol edilip FID kaydı tamamlanıyor (`AppLifecycleListener`).
+  `onBackgroundMessage` `main()` içinde `runApp`'ten önce kaydediliyor.
+  Bildirim küçük ikonu launcher yerine beyaz siluet (`res/drawable/
+  ic_stat_saha.xml`). `/device/push`'a artık gerçek `device_name` gidiyor
+  (`device_info_plus`: Android üretici + model, iOS cihaz adı). README ve
+  CHANGELOG'daki eski modül adı `field_operation_mobile_api` olarak düzeltildi.
 - **Push bildirimleri (FCM HTTP v1, FID):** Firebase projesi `odoo-saha`
   (`com.softteknik.saha`, `android/app/google-services.json`); izin ilk
   açılışta istenir, kurulum Firebase Installation ID'siyle `/device/push`'a
   kaydedilir (girişte/FID değişince; çıkışta `unregister`). Ön planda
   `saha_jobs` kanalına yerel bildirim (`flutter_local_notifications`), bildirime
   dokununca ilgili iş detayı açılır (oturum yoksa girişten sonra). Service
-  account anahtarı yalnız Odoo tarafında (`field_operation_mobile`
-  `19.0.1.3.0`).
+  account anahtarı yalnız Odoo tarafında (`field_operation_mobile_api`
+  `19.0.1.4.1`).
 - **Android:** release APK için ana manifeste `INTERNET` izni; CI artık küçük
   arm64 release paketi üretiyor ve `--dart-define=APP_VERSION` ile sürüm
   numarasını uygulamaya geçiriyor. Giriş ekranında kurulu sürüm görünüyor.
