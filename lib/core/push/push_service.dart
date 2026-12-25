@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:device_info_plus/device_info_plus.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import 'push_registration.dart';
@@ -11,6 +13,10 @@ import 'push_registration.dart';
 /// Android notification channel the server targets (`channel_id`).
 const String pushChannelId = 'saha_jobs';
 const String pushChannelName = 'İş bildirimleri';
+
+/// Small status-bar icon (white silhouette in `res/drawable`): Android masks
+/// the launcher icon into a plain square if it is used here instead.
+const String pushSmallIcon = 'ic_stat_saha';
 
 /// A notification tap: which screen the app should open.
 class PushTap {
@@ -36,6 +42,14 @@ Future<void> pushBackgroundHandler(RemoteMessage message) async {
   await Firebase.initializeApp();
 }
 
+/// Registers the background-isolate handler. Call once in `main()` before
+/// `runApp`: a message that launches the app in the background is delivered to
+/// the handler only if it was registered before the app started waiting for
+/// it (the plugin gives the handler a 10-second window on iOS).
+void registerPushBackgroundHandler() {
+  FirebaseMessaging.onBackgroundMessage(pushBackgroundHandler);
+}
+
 /// Firebase Cloud Messaging wrapper: permission, FID registration, the
 /// foreground banner (FCM only shows the tray notification while the app is
 /// in the background) and the tap events the UI listens to.
@@ -54,8 +68,11 @@ class PushService implements PushRegistration {
       StreamController<String>.broadcast();
   final StreamController<PushTap> _taps = StreamController<PushTap>.broadcast();
   String? _target;
+  String _deviceName = '';
   bool _started = false;
+  bool _registered = false;
   int _nextId = 0;
+  AppLifecycleListener? _lifecycle;
 
   @override
   String? get target => _target;
@@ -67,6 +84,9 @@ class PushService implements PushRegistration {
   String get platform =>
       defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android';
 
+  @override
+  String get deviceName => _deviceName;
+
   /// Taps on a notification: foreground banner, background or cold start.
   Stream<PushTap> get taps => _taps.stream;
 
@@ -76,27 +96,66 @@ class PushService implements PushRegistration {
     try {
       await Firebase.initializeApp();
       await _initLocal();
-      FirebaseMessaging.onBackgroundMessage(pushBackgroundHandler);
-      final settings = await _messaging.requestPermission(
-        alert: true,
-        badge: true,
-        sound: true,
-      );
-      if (settings.authorizationStatus == AuthorizationStatus.denied) {
-        // Nothing can be shown; the worker can still allow notifications in
-        // the system settings and FCM registers on the next start.
-        return;
-      }
+      _deviceName = await _readDeviceName();
+      // Listeners before the permission gate: a worker who refuses the prompt
+      // and allows notifications later in the system settings still gets the
+      // foreground banner and tap navigation without restarting the app.
       _messaging.onRegistered.listen(_remember);
-      await _messaging.register();
       FirebaseMessaging.onMessage.listen(_showForeground);
       FirebaseMessaging.onMessageOpenedApp.listen(_open);
       final initial = await _messaging.getInitialMessage();
       if (initial != null) _open(initial);
+      _lifecycle = AppLifecycleListener(
+        onResume: () => unawaited(_registerIfPermitted()),
+      );
+      await _registerIfPermitted(requestPermission: true);
     } on Object catch (error) {
       // Missing google-services.json / GoogleService-Info.plist: the app runs
       // without push instead of crashing at boot.
       debugPrint('push disabled: $error');
+    }
+  }
+
+  /// Detaches the lifecycle hook. The app keeps the service for its whole
+  /// lifetime; this exists so the listener is not leaked in tests.
+  void dispose() {
+    _lifecycle?.dispose();
+    _lifecycle = null;
+  }
+
+  /// Asks for the permission the first time, then registers the installation
+  /// with FCM under its FID. When the worker refuses, every return to the
+  /// foreground re-checks the setting and registers as soon as it is allowed.
+  Future<void> _registerIfPermitted({bool requestPermission = false}) async {
+    if (_registered) return;
+    try {
+      final settings = requestPermission
+          ? await _messaging.requestPermission(
+              alert: true,
+              badge: true,
+              sound: true,
+            )
+          : await _messaging.getNotificationSettings();
+      if (settings.authorizationStatus == AuthorizationStatus.denied) return;
+      await _messaging.register();
+      _registered = true;
+    } on Object catch (error) {
+      debugPrint('push registration failed: $error');
+    }
+  }
+
+  /// Best-effort phone label for `device_name`; empty when unavailable.
+  Future<String> _readDeviceName() async {
+    try {
+      final info = DeviceInfoPlugin();
+      if (defaultTargetPlatform == TargetPlatform.iOS) {
+        final ios = await info.iosInfo;
+        return ios.name.isNotEmpty ? ios.name : ios.utsname.machine;
+      }
+      final android = await info.androidInfo;
+      return '${android.manufacturer} ${android.model}'.trim();
+    } on Object {
+      return '';
     }
   }
 
@@ -108,7 +167,7 @@ class PushService implements PushRegistration {
 
   Future<void> _initLocal() async {
     const settings = InitializationSettings(
-      android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+      android: AndroidInitializationSettings('@drawable/ic_stat_saha'),
       iOS: DarwinInitializationSettings(
         // The FCM permission prompt above is the only one the worker sees.
         requestAlertPermission: false,
@@ -160,6 +219,7 @@ class PushService implements PushRegistration {
           pushChannelId,
           pushChannelName,
           channelDescription: 'Atanan ve iptal edilen işler',
+          icon: pushSmallIcon,
           importance: Importance.high,
           priority: Priority.high,
         ),

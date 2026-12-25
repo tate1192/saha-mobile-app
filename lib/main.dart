@@ -18,6 +18,9 @@ final navigatorKey = GlobalKey<NavigatorState>();
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Before runApp: a push that launches the app in the background is handed to
+  // this handler only if it was registered early (see push_service.dart).
+  registerPushBackgroundHandler();
   await themeController.load();
   final push = PushService();
   runApp(
