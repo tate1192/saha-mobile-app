@@ -57,6 +57,30 @@ void main() {
     },
   );
 
+  test('a solution typed offline is queued and replayed on the job', () async {
+    final api = FakeApi();
+    final outbox = Outbox(MemoryOutboxStore());
+    final auth = await _signedIn(api, outbox);
+
+    api.writeFailure = ApiException('NETWORK', 'yok');
+    final queued = await auth.saveJob(_job, solution: 'Klor uygulandi');
+
+    expect(queued.queued, isTrue);
+    expect(queued.job.solution, 'Klor uygulandi');
+    expect(auth.pendingCount, 1);
+    final items = await outbox.pending();
+    expect(items.single.kind, OutboxKind.jobSave);
+    expect(items.single.targetId, 5);
+    expect(items.single.payload['solution'], 'Klor uygulandi');
+
+    api.writeFailure = null;
+    final report = await auth.flushOutbox();
+    expect(report.synced, 1);
+    expect(report.pending, 0);
+    expect(api.saveCalls, 1);
+    expect(api.lastSolution, 'Klor uygulandi');
+  });
+
   test('the queue is replayed oldest first', () async {
     final api = FakeApi();
     final outbox = Outbox(MemoryOutboxStore());

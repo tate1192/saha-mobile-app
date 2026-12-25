@@ -2,6 +2,7 @@
 
 ## Geliştirme (1.0.0+1 sonrası)
 
+- **İş detayı iş odaklı:** "Formlar" bölümü ve `GET /jobs/{id}/forms` çağrısı iş detayından çıkarıldı (form akışı `saha-forms-mobile-app`'te; forms yetkisi olmayan saha elemanında bu çağrı 403 dönüp açıklama/çözümün hiç gelmemesine yol açıyordu). Detay artık sadece `GET /jobs/{id}` ile yükleniyor; "Yapılacak iş" (description) her zaman görünür, "Yapılan iş" (solution) düzenlenebilir alan + Kaydet (`POST /jobs/{id}`, `X-Expected-Write-Date`; 409'da sayfa yenilenir; çevrimdışıysa `jobSave` kuyruğa girer ve bağlantı gelince gönderilir). Kapanmış işte alan salt okunur.
 - **Açılış donması düzeltmesi (1.0.26):** `PushService` yapıcısı `FirebaseMessaging.instance`'ı `main()` içinde, `runApp`'ten ve `Firebase.initializeApp()`'ten önce okuyordu; plugin `Firebase.app()` istediği için `core/no-app` fırlatıyor, uygulama splash/logoda kalıyordu. `FirebaseMessaging.instance` artık `start()` içinde `Firebase.initializeApp()` sonrası alınıyor; yapıcı Firebase'siz kurulabiliyor (regresyon testi `PushService startup`).
 - **Push sağlamlaştırma:** bildirim izni reddedilip sonra sistem ayarlarından
   verilirse `PushService.start()` artık erken dönmüyor; dinleyiciler izin

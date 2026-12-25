@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../api/mobile_api.dart';
 
 /// What kind of write is waiting to reach the server.
-enum OutboxKind { jobStatus, formSave, formSignature, formComplete }
+enum OutboxKind { jobStatus, jobSave, formSave, formSignature, formComplete }
 
 String _kindName(OutboxKind kind) => kind.name;
 
@@ -325,6 +325,14 @@ class Outbox {
           token: token,
           jobId: item.targetId,
           status: item.payload['status'] as String? ?? '',
+          clientRequestId: id,
+        );
+      case OutboxKind.jobSave:
+        await api.saveJob(
+          token: token,
+          jobId: item.targetId,
+          description: item.payload['description'] as String?,
+          solution: item.payload['solution'] as String?,
           clientRequestId: id,
         );
       case OutboxKind.formSave:

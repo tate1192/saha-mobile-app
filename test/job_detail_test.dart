@@ -19,7 +19,7 @@ Future<AuthController> _auth(FakeApi api) async {
 }
 
 void main() {
-  testWidgets('job detail shows the customer, the work and its forms', (
+  testWidgets('job detail shows the customer, the work and the solution box', (
     tester,
   ) async {
     final auth = await _auth(FakeApi());
@@ -36,9 +36,80 @@ void main() {
     expect(find.text('Ara'), findsOneWidget);
     expect(find.text('Yol tarifi'), findsOneWidget);
 
-    // The forms section sits below the fold on a phone-sized screen.
-    await tester.scrollUntilVisible(find.text('FOF-9'), 200);
-    expect(find.text('FOF-9'), findsOneWidget);
+    // The job app edits the job itself: the forms call/belongs to the forms
+    // app and no longer gates this screen (a worker without forms access used
+    // to lose the description and solution boxes here).
+    await tester.scrollUntilVisible(
+      find.text('Kaydet'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Yapılacak iş'), findsOneWidget);
+    expect(find.text('Yapılan iş'), findsOneWidget);
+    expect(find.text('Kaydet'), findsOneWidget);
+    expect(find.text('Formlar'), findsNothing);
+  });
+
+  testWidgets('typing the solution and saving sends it to the job', (
+    tester,
+  ) async {
+    final api = FakeApi();
+    final auth = await _auth(api);
+
+    await tester.pumpWidget(
+      MaterialApp(home: JobDetailScreen(auth: auth, jobId: 5)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.byType(TextField),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(find.byType(TextField), 'Klor uygulandi');
+    await tester.scrollUntilVisible(
+      find.text('Kaydet'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Kaydet'));
+    await tester.pumpAndSettle();
+
+    expect(api.saveCalls, 1);
+    expect(api.lastSolution, 'Klor uygulandi');
+    expect(api.lastExpectedWriteDate, '2026-12-05 09:00:00');
+    expect(find.text('Kaydedildi.'), findsOneWidget);
+  });
+
+  testWidgets('a closed job shows the solution read-only, no save button', (
+    tester,
+  ) async {
+    final original = FakeApi.detail;
+    FakeApi.detail = const Job(
+      id: 5,
+      reference: 'FO/5',
+      subject: 'Kendi isim',
+      status: 'done',
+      description: 'Klorlama yapilacak',
+      solution: 'Klor uygulandi',
+      writeDate: '2026-12-05 09:00:00',
+    );
+    addTearDown(() => FakeApi.detail = original);
+
+    final auth = await _auth(FakeApi());
+    await tester.pumpWidget(
+      MaterialApp(home: JobDetailScreen(auth: auth, jobId: 5)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Klor uygulandi'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Klor uygulandi'), findsOneWidget);
+    expect(find.text('Kaydet'), findsNothing);
+    expect(find.byType(TextField), findsNothing);
   });
 
   testWidgets('finishing the job from the detail screen closes it', (

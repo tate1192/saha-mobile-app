@@ -1,11 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../core/api/form_models.dart';
 import '../../core/api/mobile_api.dart';
 import '../../core/api/models.dart';
 import '../auth/auth_controller.dart';
-import '../forms/form_screen.dart';
 
 const _statusLabels = {
   'draft': 'Taslak',
@@ -23,7 +21,7 @@ String _shortDate(DateTime? value) {
 }
 
 /// One job with everything the field worker needs on site: who to call, where
-/// to go, what was asked, and the forms that close it.
+/// to go, what was asked and where he writes what he did.
 class JobDetailScreen extends StatefulWidget {
   const JobDetailScreen({
     super.key,
@@ -45,16 +43,26 @@ class JobDetailScreen extends StatefulWidget {
 
 class _JobDetailScreenState extends State<JobDetailScreen> {
   Job? _job;
-  List<FormSummary> _forms = const [];
   bool _loading = true;
   bool _busy = false;
   String? _error;
+  final TextEditingController _solution = TextEditingController();
+
+  /// True once the worker typed in the solution box: a background reload must
+  /// not overwrite what he is writing with the server's older text.
+  bool _solutionDirty = false;
 
   @override
   void initState() {
     super.initState();
     _job = widget.initial;
     _load();
+  }
+
+  @override
+  void dispose() {
+    _solution.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -64,17 +72,47 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
     });
     try {
       final job = await widget.auth.jobDetail(widget.jobId);
-      final forms = await widget.auth.jobForms(widget.jobId);
       if (!mounted) return;
       setState(() {
         _job = job;
-        _forms = forms;
+        if (!_solutionDirty) _solution.text = job.solution;
       });
     } on Exception catch (caught) {
       if (!mounted) return;
       setState(() => _error = caught.toString());
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  /// Sends the outcome fields (solution, description when edited) through
+  /// ``POST /jobs/<id>``; offline it is queued and the screen keeps the text.
+  Future<void> _saveSolution() async {
+    final job = _job;
+    if (job == null) return;
+    setState(() => _busy = true);
+    try {
+      final result = await widget.auth.saveJob(job, solution: _solution.text);
+      if (!mounted) return;
+      setState(() {
+        _job = result.job;
+        _solutionDirty = false;
+        _solution.text = result.job.solution;
+      });
+      _toast(result.message ?? 'Kaydedildi.');
+    } on ApiException catch (caught) {
+      if (!mounted) return;
+      if (caught.isConflict) {
+        _toast('${caught.message} Sayfa yenilendi, tekrar kaydet.');
+        await _load();
+      } else {
+        _toast(caught.toString());
+      }
+    } on Exception catch (caught) {
+      if (!mounted) return;
+      _toast(caught.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -104,15 +142,6 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-  }
-
-  Future<void> _openForm(FormSummary form) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => FormScreen(auth: widget.auth, formId: form.id),
-      ),
-    );
-    if (mounted) _load();
   }
 
   void _toast(String message) {
@@ -250,43 +279,76 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
             ],
           ),
         ),
-        if (job.description.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          _Section(title: 'Yapılacak iş', body: job.description),
-        ],
-        if (job.solution.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          _Section(title: 'Yapılan', body: job.solution),
-        ],
-        const SizedBox(height: 16),
-        Row(
+        const SizedBox(height: 12),
+        _Section(
+          title: 'Yapılacak iş',
+          body: job.description.isEmpty ? '—' : job.description,
+        ),
+        const SizedBox(height: 12),
+        _SolutionCard(
+          controller: _solution,
+          readOnly: job.isClosed,
+          busy: _busy,
+          onChanged: () => _solutionDirty = true,
+          onSave: _busy ? null : _saveSolution,
+        ),
+      ],
+    );
+  }
+}
+
+class _SolutionCard extends StatelessWidget {
+  const _SolutionCard({
+    required this.controller,
+    required this.readOnly,
+    required this.busy,
+    required this.onChanged,
+    required this.onSave,
+  });
+
+  final TextEditingController controller;
+  final bool readOnly;
+  final bool busy;
+  final VoidCallback onChanged;
+  final VoidCallback? onSave;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Formlar', style: theme.textTheme.titleMedium),
-            const SizedBox(width: 8),
-            if (_forms.isNotEmpty)
-              Text('${_forms.length}', style: theme.textTheme.bodySmall),
+            Text('Yapılan iş', style: theme.textTheme.titleSmall),
+            const SizedBox(height: 8),
+            if (readOnly)
+              Text(controller.text.isEmpty ? '—' : controller.text)
+            else ...[
+              TextField(
+                controller: controller,
+                onChanged: (_) => onChanged(),
+                enabled: !busy,
+                minLines: 2,
+                maxLines: 6,
+                decoration: const InputDecoration(
+                  hintText: 'Yaptığın işi yaz...',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton(
+                  onPressed: onSave,
+                  child: const Text('Kaydet'),
+                ),
+              ),
+            ],
           ],
         ),
-        const SizedBox(height: 8),
-        if (_forms.isEmpty)
-          Text('Bu işe bağlı form yok.', style: theme.textTheme.bodySmall)
-        else
-          for (final form in _forms)
-            Card(
-              child: ListTile(
-                title: Text(form.reference),
-                subtitle: Text(
-                  [
-                    form.serviceType.isEmpty ? 'Form' : form.serviceType,
-                    form.status,
-                    if (form.signed) 'imzalı',
-                  ].join(' · '),
-                ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _openForm(form),
-              ),
-            ),
-      ],
+      ),
     );
   }
 }

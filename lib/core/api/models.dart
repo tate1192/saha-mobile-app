@@ -268,7 +268,7 @@ class Job {
     );
   }
 
-  Job copyWith({String? status}) {
+  Job copyWith({String? status, String? solution}) {
     return Job(
       id: id,
       reference: reference,
@@ -279,7 +279,7 @@ class Job {
       customer: customer,
       teamName: teamName,
       description: description,
-      solution: solution,
+      solution: solution ?? this.solution,
       serviceType: serviceType,
       signed: signed,
       writeDate: writeDate,

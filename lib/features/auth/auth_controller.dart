@@ -431,6 +431,40 @@ class AuthController extends ChangeNotifier {
     }
   }
 
+  /// Saves the outcome fields (solution, and description when sent) on the
+  /// job: live through ``POST /jobs/<id>``, or queued when the phone is off.
+  Future<StatusResult> saveJob(
+    Job job, {
+    String? description,
+    String? solution,
+  }) async {
+    try {
+      final updated = await _call(
+        (session, api) => api.saveJob(
+          token: session.accessToken,
+          jobId: job.id,
+          description: description,
+          solution: solution,
+          expectedWriteDate: job.writeDate,
+        ),
+      );
+      return StatusResult(job: updated);
+    } on ApiException catch (caught) {
+      if (!caught.isOffline) rethrow;
+      await outbox.add(OutboxKind.jobSave, job.id, {
+        'description': ?description,
+        'solution': ?solution,
+        'reference': job.reference,
+      }, userId: _session!.user.id);
+      await _refreshPending();
+      return StatusResult(
+        job: job.copyWith(solution: solution ?? job.solution),
+        queued: true,
+        message: 'Bağlantı yok. Kaydedildi, bağlantı gelince gönderilecek.',
+      );
+    }
+  }
+
   /// Sends everything waiting in the outbox. Safe to call on every screen open,
   /// app resume and pull to refresh.
   Future<OutboxReport> flushOutbox() async {
