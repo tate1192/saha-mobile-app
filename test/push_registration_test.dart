@@ -241,6 +241,15 @@ void main() {
     });
   });
 
+  group('PushService startup', () {
+    test('can be constructed before Firebase.initializeApp', () {
+      // main() builds the service before runApp and only calls start() after
+      // the first frame. Resolving FirebaseMessaging.instance in the
+      // constructor threw core/no-app there and froze the app on the splash.
+      expect(PushService(), isA<PushRegistration>());
+    });
+  });
+
   group('PushTap', () {
     test('parses the job payload the server sends', () {
       final tap = PushTap.fromData({
