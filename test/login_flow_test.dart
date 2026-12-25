@@ -15,6 +15,8 @@ class FakeApi implements MobileApiBase {
   /// What `/web/database/list` answers; the default is a single-database server.
   final List<String> databasesResult;
   int statusCalls = 0;
+  int saveCalls = 0;
+  String? lastSolution;
 
   /// Set to make every write fail, to exercise the offline queue.
   ApiException? writeFailure;
@@ -176,6 +178,35 @@ class FakeApi implements MobileApiBase {
   @override
   Future<Job> jobDetail({required String token, required int jobId}) async {
     return detail;
+  }
+
+  @override
+  Future<Job> saveJob({
+    required String token,
+    required int jobId,
+    String? description,
+    String? solution,
+    String? clientRequestId,
+    String? expectedWriteDate,
+  }) async {
+    await _write();
+    lastClientRequestId = clientRequestId;
+    lastExpectedWriteDate = expectedWriteDate;
+    saveCalls += 1;
+    lastSolution = solution;
+    return Job(
+      id: jobId,
+      reference: detail.reference,
+      subject: detail.subject,
+      status: detail.status,
+      description: description ?? detail.description,
+      solution: solution ?? detail.solution,
+      serviceType: detail.serviceType,
+      customer: detail.customer,
+      serviceAddress: detail.serviceAddress,
+      contact: detail.contact,
+      writeDate: '2026-12-05 10:00:00',
+    );
   }
 
   @override

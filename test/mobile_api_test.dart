@@ -281,6 +281,40 @@ void main() {
       expect(job.isClosed, isTrue);
     });
 
+    test('saving the job posts the solution to /jobs/<id>', () async {
+      late http.Request captured;
+      final api = MobileApi(
+        baseUrl: 'https://test.uzmantem.com',
+        client: MockClient((request) async {
+          captured = request;
+          return _json({
+            'ok': true,
+            'data': {
+              'id': 5,
+              'reference': 'FO/5',
+              'subject': 'x',
+              'status': 'progress',
+              'description': 'Klorlama yapilacak',
+              'solution': 'Klor uygulandi',
+              'write_date': '2026-12-05 10:00:00',
+            },
+          });
+        }),
+      );
+
+      final job = await api.saveJob(
+        token: 'access-1',
+        jobId: 5,
+        solution: 'Klor uygulandi',
+        expectedWriteDate: '2026-12-05 09:00:00',
+      );
+
+      expect(captured.url.path, '/api/mobile/v1/jobs/5');
+      expect(jsonDecode(captured.body), {'solution': 'Klor uygulandi'});
+      expect(captured.headers['X-Expected-Write-Date'], '2026-12-05 09:00:00');
+      expect(job.solution, 'Klor uygulandi');
+    });
+
     test('form endpoints hit the right paths', () async {
       final calls = <String>[];
       final api = MobileApi(

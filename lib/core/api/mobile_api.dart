@@ -82,6 +82,17 @@ abstract class MobileApiBase {
 
   Future<Job> jobDetail({required String token, required int jobId});
 
+  /// Saves the outcome fields on a job (`description`, `solution`). The server
+  /// whitelists only those two for the worker; status has its own endpoint.
+  Future<Job> saveJob({
+    required String token,
+    required int jobId,
+    String? description,
+    String? solution,
+    String? clientRequestId,
+    String? expectedWriteDate,
+  });
+
   Future<List<FormSummary>> jobForms({
     required String token,
     required int jobId,
@@ -290,6 +301,26 @@ class MobileApi implements MobileApiBase {
   @override
   Future<Job> jobDetail({required String token, required int jobId}) async {
     final data = await _send('GET', '/jobs/$jobId', token: token);
+    return Job.fromJson(data);
+  }
+
+  @override
+  Future<Job> saveJob({
+    required String token,
+    required int jobId,
+    String? description,
+    String? solution,
+    String? clientRequestId,
+    String? expectedWriteDate,
+  }) async {
+    final data = await _send(
+      'POST',
+      '/jobs/$jobId',
+      token: token,
+      body: {'description': ?description, 'solution': ?solution},
+      clientRequestId: clientRequestId,
+      expectedWriteDate: expectedWriteDate,
+    );
     return Job.fromJson(data);
   }
 
