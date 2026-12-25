@@ -2,6 +2,7 @@
 
 ## Geliştirme (1.0.0+1 sonrası)
 
+- **Açılış donması düzeltmesi (1.0.26):** `PushService` yapıcısı `FirebaseMessaging.instance`'ı `main()` içinde, `runApp`'ten ve `Firebase.initializeApp()`'ten önce okuyordu; plugin `Firebase.app()` istediği için `core/no-app` fırlatıyor, uygulama splash/logoda kalıyordu. `FirebaseMessaging.instance` artık `start()` içinde `Firebase.initializeApp()` sonrası alınıyor; yapıcı Firebase'siz kurulabiliyor (regresyon testi `PushService startup`).
 - **Push sağlamlaştırma:** bildirim izni reddedilip sonra sistem ayarlarından
   verilirse `PushService.start()` artık erken dönmüyor; dinleyiciler izin
   kapısından önce bağlanıyor ve uygulama öne her gelişinde izin yeniden

@@ -58,10 +58,12 @@ void registerPushBackgroundHandler() {
 /// before GoogleService-Info.plist is added) keeps working, just without
 /// notifications.
 class PushService implements PushRegistration {
-  PushService({FirebaseMessaging? messaging})
-    : _messaging = messaging ?? FirebaseMessaging.instance;
+  PushService({FirebaseMessaging? messaging}) : _injected = messaging;
 
-  final FirebaseMessaging _messaging;
+  /// Test seam; production resolves [FirebaseMessaging.instance] inside
+  /// [start], after `Firebase.initializeApp()` (see there).
+  final FirebaseMessaging? _injected;
+  FirebaseMessaging? _messaging;
   final FlutterLocalNotificationsPlugin _local =
       FlutterLocalNotificationsPlugin();
   final StreamController<String> _targets =
@@ -95,15 +97,21 @@ class PushService implements PushRegistration {
     _started = true;
     try {
       await Firebase.initializeApp();
+      // `FirebaseMessaging.instance` reads `Firebase.app()`, which only exists
+      // after initializeApp(). Resolving it in the constructor threw
+      // core/no-app inside main() before runApp — the app froze on the splash
+      // screen for good, because start() runs after the first frame.
+      final messaging = _injected ?? FirebaseMessaging.instance;
+      _messaging = messaging;
       await _initLocal();
       _deviceName = await _readDeviceName();
       // Listeners before the permission gate: a worker who refuses the prompt
       // and allows notifications later in the system settings still gets the
       // foreground banner and tap navigation without restarting the app.
-      _messaging.onRegistered.listen(_remember);
+      messaging.onRegistered.listen(_remember);
       FirebaseMessaging.onMessage.listen(_showForeground);
       FirebaseMessaging.onMessageOpenedApp.listen(_open);
-      final initial = await _messaging.getInitialMessage();
+      final initial = await messaging.getInitialMessage();
       if (initial != null) _open(initial);
       _lifecycle = AppLifecycleListener(
         onResume: () => unawaited(_registerIfPermitted()),
@@ -127,17 +135,18 @@ class PushService implements PushRegistration {
   /// with FCM under its FID. When the worker refuses, every return to the
   /// foreground re-checks the setting and registers as soon as it is allowed.
   Future<void> _registerIfPermitted({bool requestPermission = false}) async {
-    if (_registered) return;
+    final messaging = _messaging;
+    if (_registered || messaging == null) return;
     try {
       final settings = requestPermission
-          ? await _messaging.requestPermission(
+          ? await messaging.requestPermission(
               alert: true,
               badge: true,
               sound: true,
             )
-          : await _messaging.getNotificationSettings();
+          : await messaging.getNotificationSettings();
       if (settings.authorizationStatus == AuthorizationStatus.denied) return;
-      await _messaging.register();
+      await messaging.register();
       _registered = true;
     } on Object catch (error) {
       debugPrint('push registration failed: $error');
